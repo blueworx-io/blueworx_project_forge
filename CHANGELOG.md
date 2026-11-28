@@ -7,18 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
-## [2.233.3] - 2026-11-28
-
-### Fixed
-
-- The Availability screen tests no longer fail now and then. They gave the app and the screen's own reads only five seconds, which a busy test run can exceed, so a slow load looked like a missing Availability entry in the rail. They now wait for the app and the screen to finish loading first. The screen was fine, and the tests still fail if the entry is really missing (#726).
-
-
 ## [2.234.0] - 2026-11-28
 
 ### Added
 
 - Sites now tell Forge which plugin versions they run.
+
+## [2.233.3] - 2026-11-28
+
+### Fixed
+
+- The Availability screen tests no longer fail now and then. They gave the app and the screen's own reads only five seconds, which a busy test run can exceed, so a slow load looked like a missing Availability entry in the rail. They now wait for the app and the screen to finish loading first. The screen was fine, and the tests still fail if the entry is really missing (#726).
 
 ## [2.233.2] - 2026-11-28
 

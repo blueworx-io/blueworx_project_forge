@@ -238,6 +238,50 @@ test( 'with the key, the runner lists, reads, claims, hands over and comments on
   await admin.context.close();
 } );
 
+test( 'the plugins a site reports reach its card, and a replacement site does not inherit them', async ( { browser, baseURL, request } ) => {
+  test.setTimeout( 240_000 );
+
+  const admin = await Forge.signedIn( browser, baseURL, ADMIN_USER, ADMIN_PASS );
+  const agent = await theAgent( admin.api );
+  const { site, people } = await workshop( admin, 'Plugins Co' );
+  const mine = await cardAtUpNext( admin, site, agent.id, people, `Agent card with a site ${ RUN }` );
+  const runner = await runnerWith( baseURL, await makeKey( admin ) );
+  const read = async () => ( await ( await runner.get( `/runner/cards/${ mine.id }` ) ).json() ).card;
+
+  // The site tells Forge what it runs; the bad entries are dropped, not refused.
+  const asSite = await Forge.asClientSite( admin.api, site.id, request );
+  const sent = await asSite.post( '/client/report', {
+    plugins: [
+      { slug: 'blueworx-forge-client', version: '9.9.9' },
+      { slug: 'Bad Slug!', version: '1.0.0' },
+      { slug: 'too-long-version', version: 'v'.repeat( 40 ) },
+      { slug: 'akismet', version: '5.3' },
+    ],
+  } );
+  expect( sent.status(), await sent.text() ).toBe( 200 );
+
+  const reported = await read();
+  expect( reported.site_plugins ).toEqual( [
+    { slug: 'blueworx-forge-client', version: '9.9.9' },
+    { slug: 'akismet', version: '5.3' },
+  ] );
+  expect( reported.site_reported_at ).toBeGreaterThan( 0 );
+
+  // A new key for the same site keeps what it said.
+  await Forge.asClientSite( admin.api, site.id, request );
+  expect( ( await read() ).site_plugins ).toHaveLength( 2 );
+
+  // Turned off and linked afresh, it is a different install: nothing carries over.
+  expect( ( await admin.api.del( `/client-sites/${ site.id }/integration/key` ) ).status() ).toBe( 200 );
+  await Forge.asClientSite( admin.api, site.id, request );
+  const replaced = await read();
+  expect( replaced.site_plugins ).toEqual( [] );
+  expect( replaced.site_reported_at ).toBe( 0 );
+
+  await runner.context.dispose();
+  await admin.context.close();
+} );
+
 test( 'a card somebody else is doing answers as if it did not exist, on every runner route', async ( { browser, baseURL } ) => {
   test.setTimeout( 180_000 );
 

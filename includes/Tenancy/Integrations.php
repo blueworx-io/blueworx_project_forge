@@ -220,21 +220,32 @@ final class Integrations {
 	 * @return array<string, mixed>|null
 	 */
 	public static function note_key_issued( string $client_site_id, string $site_id ): ?array {
-		return self::stamp(
-			$client_site_id,
-			array(
-				'registry_site_id' => $site_id,
-				'key_state'        => self::KEY_ACTIVE,
-				'key_issued_at'    => bwx_forge_now(),
-				'key_revoked_at'   => 0,
-				// A newly issued key has no history of failure. Leaving the old
-				// error in place would show a freshly connected site as broken
-				// because of something its predecessor did.
-				'last_error_code'  => '',
-				'last_error_at'    => 0,
-				'last_seen_at'     => 0,
-			)
+		$changes = array(
+			'registry_site_id' => $site_id,
+			'key_state'        => self::KEY_ACTIVE,
+			'key_issued_at'    => bwx_forge_now(),
+			'key_revoked_at'   => 0,
+			// A newly issued key has no history of failure. Leaving the old
+			// error in place would show a freshly connected site as broken
+			// because of something its predecessor did.
+			'last_error_code'  => '',
+			'last_error_at'    => 0,
+			'last_seen_at'     => 0,
 		);
+
+		/*
+		 * A different registry site id means a different WordPress install. The
+		 * plugin list belongs to the one that reported it, so it must not stand
+		 * as proof of what the replacement runs. The same id is the same site
+		 * with a new key, and keeps its list.
+		 */
+		$current = self::for_site( $client_site_id );
+		if ( null !== $current && $current['registry_site_id'] !== $site_id ) {
+			$changes['plugins']             = null;
+			$changes['plugins_reported_at'] = 0;
+		}
+
+		return self::stamp( $client_site_id, $changes );
 	}
 
 	/**
