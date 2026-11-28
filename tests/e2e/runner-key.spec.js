@@ -268,7 +268,7 @@ test( 'the plugins a site reports reach its card, and a replacement site does no
   expect( reported.site_reported_at ).toBeGreaterThan( 0 );
 
   // A new key for the same site keeps what it said.
-  await Forge.asClientSite( admin.api, site.id, request );
+  const sameSite = await Forge.asClientSite( admin.api, site.id, request );
   expect( ( await read() ).site_plugins ).toHaveLength( 2 );
 
   // Turned off and linked afresh, it is a different install: nothing carries over.
@@ -277,6 +277,11 @@ test( 'the plugins a site reports reach its card, and a replacement site does no
   const replaced = await read();
   expect( replaced.site_plugins ).toEqual( [] );
   expect( replaced.site_reported_at ).toBe( 0 );
+
+  // The old install cannot put its list back afterwards.
+  const late = await sameSite.post( '/client/report', { plugins: [ { slug: 'akismet', version: '5.3' } ] } );
+  expect( late.status() ).not.toBe( 200 );
+  expect( ( await read() ).site_plugins ).toEqual( [] );
 
   await runner.context.dispose();
   await admin.context.close();

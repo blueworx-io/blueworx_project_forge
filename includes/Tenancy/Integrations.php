@@ -363,7 +363,7 @@ final class Integrations {
 			$changes['mail_checked_at'] = bwx_forge_now();
 		}
 
-		return self::stamp( $record['client_site_id'], $changes );
+		return self::stamp( $record['client_site_id'], $changes, $site_id );
 	}
 
 	/**
@@ -371,23 +371,43 @@ final class Integrations {
 	 *
 	 * @param string               $client_site_id Client site id.
 	 * @param array<string, mixed> $changes        Columns to set.
+	 * @param string               $only_if_site   When set, write only while this registry site id is still the one on the record.
 	 * @return array<string, mixed>|null Null when nothing was written.
 	 */
-	private static function stamp( string $client_site_id, array $changes ): ?array {
+	private static function stamp( string $client_site_id, array $changes, string $only_if_site = '' ): ?array {
 		global $wpdb;
 
 		$changes['updated_at'] = bwx_forge_now();
+
+		$where   = array( 'client_site_id' => $client_site_id );
+		$formats = array( '%s' );
+
+		/*
+		 * A report can still be in flight when its site is replaced. Tying the
+		 * write to the site that sent it stops the old install putting its plugin
+		 * list back after the reset.
+		 */
+		if ( '' !== $only_if_site ) {
+			$where['registry_site_id'] = $only_if_site;
+			$formats[]                 = '%s';
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
 		$changed = $wpdb->update(
 			Schema::integrations_table(),
 			$changes,
-			array( 'client_site_id' => $client_site_id ),
+			$where,
 			Formats::for_row( $changes ),
-			array( '%s' )
+			$formats
 		);
 
 		if ( false === $changed ) {
+			return null;
+		}
+
+		// Nothing matched: the site was replaced while this was in flight. An
+		// unchanged row also reports 0, so look before deciding.
+		if ( 0 === $changed && '' !== $only_if_site && null === self::by_site_id( $only_if_site ) ) {
 			return null;
 		}
 
