@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect as baseExpect } from '@playwright/test';
 import { signIn } from '../helpers/sign-in.js';
 import { signedIn, makeSite, makePerson } from './helpers/forge.js';
 
@@ -11,7 +11,16 @@ const RUN_ID = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 const STAMP = RUN_ID.replace('-', '');
 const NAME = `avail${STAMP}`;
 
-test.describe.configure({ mode: 'serial' });
+// The app is a bundle the browser fetches, and the screen reads its people and
+// the chosen person's week from a PHP server that answers one request at a
+// time. On a busy CI shard that takes well over the default five seconds, and
+// a slow read looked just like a missing rail entry or an empty screen (#726).
+// Wait as long as the slowest specs in the suite do for the app (a run on CI
+// outlasted 30 seconds); a real fault still fails, at the end of the wait.
+const SLOW = 60_000;
+const expect = baseExpect.configure({ timeout: SLOW });
+
+test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
 let admin;
 let person;
@@ -29,20 +38,31 @@ test.afterAll(async () => {
 test.beforeEach(async ({ page }) => {
   await signIn(page, ADMIN_USER, ADMIN_PASS);
   await page.goto('/blueworx-forge/');
+  // The rail is drawn by the app, so it is there only once the app has loaded.
+  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible();
 });
+
+// Opens the screen from the rail and waits for it, and for the chosen person's
+// week, before a test looks at anything on it.
+async function openAvailability(page, personId) {
+  await page.getByTestId('bwx-screen-availability').click();
+  await expect(page.getByTestId('bwx-availability')).toBeVisible();
+  if (personId === undefined) return;
+
+  await page.getByTestId('bwx-availability-person').selectOption(personId);
+  await expect(page.getByTestId('bwx-availability-recorded')).toBeVisible();
+}
 
 test('the rail offers Availability under Team, and it opens', async ({ page }) => {
   const entry = page.getByTestId('bwx-screen-availability');
   await expect(entry).toBeVisible();
 
-  await entry.click();
-  await expect(page.getByTestId('bwx-availability')).toBeVisible({ timeout: 30_000 });
+  await openAvailability(page);
   await expect(page.locator('h1')).toHaveText('Availability');
 });
 
 test('a person nobody has set up says so, rather than showing no time', async ({ page }) => {
-  await page.getByTestId('bwx-screen-availability').click();
-  await page.getByTestId('bwx-availability-person').selectOption(person.id);
+  await openAvailability(page, person.id);
 
   const state = page.getByTestId('bwx-availability-recorded');
   await expect(state).toHaveAttribute('data-recorded', 'no');
@@ -57,8 +77,7 @@ test('a person with hours shows the week, the pattern, and the history', async (
     hours_sun: 0, hours_mon: 8, hours_tue: 8, hours_wed: 8, hours_thu: 8, hours_fri: 4, hours_sat: 0,
   });
 
-  await page.getByTestId('bwx-screen-availability').click();
-  await page.getByTestId('bwx-availability-person').selectOption(person.id);
+  await openAvailability(page, person.id);
 
   await expect(page.getByTestId('bwx-availability-recorded')).toHaveAttribute('data-recorded', 'yes');
   await expect(page.getByTestId('bwx-availability-week-hours')).toHaveText('36h');
@@ -68,8 +87,7 @@ test('a person with hours shows the week, the pattern, and the history', async (
 });
 
 test('setting the week from the screen changes the total without a reload', async ({ page }) => {
-  await page.getByTestId('bwx-screen-availability').click();
-  await page.getByTestId('bwx-availability-person').selectOption(person.id);
+  await openAvailability(page, person.id);
   await expect(page.getByTestId('bwx-availability-week-hours')).toHaveText('36h');
 
   await page.getByTestId('bwx-availability-set-hours').click();
@@ -86,8 +104,7 @@ test('setting the week from the screen changes the total without a reload', asyn
 });
 
 test('a week with no date is refused on the form, in words', async ({ page }) => {
-  await page.getByTestId('bwx-screen-availability').click();
-  await page.getByTestId('bwx-availability-person').selectOption(person.id);
+  await openAvailability(page, person.id);
 
   await page.getByTestId('bwx-availability-set-hours').click();
   const form = page.getByTestId('bwx-availability-hours-form');
@@ -105,8 +122,7 @@ test('time off is added from the screen, listed, and taken out of the week', asy
     return d.toISOString().slice(0, 10);
   };
 
-  await page.getByTestId('bwx-screen-availability').click();
-  await page.getByTestId('bwx-availability-person').selectOption(person.id);
+  await openAvailability(page, person.id);
   await expect(page.getByTestId('bwx-availability-week-hours')).toHaveText('35h');
 
   await page.getByTestId('bwx-availability-add-leave').click();
@@ -127,8 +143,7 @@ test('time off is added from the screen, listed, and taken out of the week', asy
 });
 
 test('removing time off gives the week back', async ({ page }) => {
-  await page.getByTestId('bwx-screen-availability').click();
-  await page.getByTestId('bwx-availability-person').selectOption(person.id);
+  await openAvailability(page, person.id);
 
   const row = page.locator('[data-testid="bwx-availability-leave"] tbody tr', { hasText: `Course ${STAMP}` });
   page.once('dialog', (dialog) => dialog.accept());
@@ -145,7 +160,7 @@ test('a link with the screen and person in the hash lands on them', async ({ pag
   // outside always arrives as a fresh load, so force one to match that.
   await page.reload();
 
-  await expect(page.getByTestId('bwx-availability')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('bwx-availability')).toBeVisible({ timeout: SLOW });
   await expect(page.getByTestId('bwx-availability-person')).toHaveValue(person.id);
   await expect(page.getByTestId('bwx-availability-week-hours')).toHaveText('35h');
   // Read once and cleared, so a reload is a plain reload.
