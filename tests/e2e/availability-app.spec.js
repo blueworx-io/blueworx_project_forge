@@ -15,12 +15,12 @@ const NAME = `avail${STAMP}`;
 // the chosen person's week from a PHP server that answers one request at a
 // time. On a busy CI shard that takes well over the default five seconds, and
 // a slow read looked just like a missing rail entry or an empty screen (#726).
-// Wait as long as the rest of the suite does for the app; a real fault still
-// fails, at the end of the wait.
-const SLOW = 30_000;
+// Wait as long as the slowest specs in the suite do for the app (a run on CI
+// outlasted 30 seconds); a real fault still fails, at the end of the wait.
+const SLOW = 60_000;
 const expect = baseExpect.configure({ timeout: SLOW });
 
-test.describe.configure({ mode: 'serial', timeout: 120_000 });
+test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
 let admin;
 let person;
