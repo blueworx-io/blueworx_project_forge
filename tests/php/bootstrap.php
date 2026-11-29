@@ -142,9 +142,9 @@ class BWX_Forge_Test_Wpdb {
 	 * touching a database.
 	 *
 	 * @param string $query Prepared query.
-	 * @return int
+	 * @return int|false
 	 */
-	public function query( string $query ): int {
+	public function query( string $query ) {
 		bwx_forge_test_record( 'query', $query );
 
 		return 0;

@@ -68,6 +68,15 @@ final class Integrations {
 	public const MAIL_NO = 'no';
 
 	/**
+	 * Every column but the plugin list (#718).
+	 *
+	 * The list can be long and only the runner's card shows it. The lookups that
+	 * serve many sites at once (Standup, Sync, the clients screen) and the signed
+	 * request path read this instead, so they never load or decode it.
+	 */
+	private const LIGHT_COLUMNS = 'id, client_site_id, client_id, registry_site_id, key_state, key_issued_at, key_rotated_at, key_revoked_at, last_seen_at, last_report_at, last_error_code, last_error_at, mail_capable, mail_checked_at, mail_detail, home_url, wp_version, php_version, plugin_version, plugins_reported_at, created_at, updated_at, created_by, record_version';
+
+	/**
 	 * The integration for a client site, creating it if this is the first time
 	 * anybody asked.
 	 *
@@ -150,10 +159,11 @@ final class Integrations {
 			return null;
 		}
 
-		$table = Schema::integrations_table();
+		$table   = Schema::integrations_table();
+		$columns = self::LIGHT_COLUMNS;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE registry_site_id = %s", $site_id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT {$columns} FROM {$table} WHERE registry_site_id = %s", $site_id ), ARRAY_A );
 
 		return is_array( $row ) ? self::hydrate( $row ) : null;
 	}
@@ -170,10 +180,11 @@ final class Integrations {
 	public static function for_client( string $client_id ): array {
 		global $wpdb;
 
-		$table = Schema::integrations_table();
+		$table   = Schema::integrations_table();
+		$columns = self::LIGHT_COLUMNS;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE client_id = %s", $client_id ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT {$columns} FROM {$table} WHERE client_id = %s", $client_id ), ARRAY_A );
 
 		$found = array();
 
@@ -196,10 +207,11 @@ final class Integrations {
 	public static function all(): array {
 		global $wpdb;
 
-		$table = Schema::integrations_table();
+		$table   = Schema::integrations_table();
+		$columns = self::LIGHT_COLUMNS;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-		$rows = $wpdb->get_results( "SELECT * FROM {$table}", ARRAY_A );
+		$rows = $wpdb->get_results( "SELECT {$columns} FROM {$table}", ARRAY_A );
 
 		$found = array();
 
@@ -220,21 +232,32 @@ final class Integrations {
 	 * @return array<string, mixed>|null
 	 */
 	public static function note_key_issued( string $client_site_id, string $site_id ): ?array {
-		return self::stamp(
-			$client_site_id,
-			array(
-				'registry_site_id' => $site_id,
-				'key_state'        => self::KEY_ACTIVE,
-				'key_issued_at'    => bwx_forge_now(),
-				'key_revoked_at'   => 0,
-				// A newly issued key has no history of failure. Leaving the old
-				// error in place would show a freshly connected site as broken
-				// because of something its predecessor did.
-				'last_error_code'  => '',
-				'last_error_at'    => 0,
-				'last_seen_at'     => 0,
-			)
+		$changes = array(
+			'registry_site_id' => $site_id,
+			'key_state'        => self::KEY_ACTIVE,
+			'key_issued_at'    => bwx_forge_now(),
+			'key_revoked_at'   => 0,
+			// A newly issued key has no history of failure. Leaving the old
+			// error in place would show a freshly connected site as broken
+			// because of something its predecessor did.
+			'last_error_code'  => '',
+			'last_error_at'    => 0,
+			'last_seen_at'     => 0,
 		);
+
+		/*
+		 * A different registry site id means a different WordPress install. The
+		 * plugin list belongs to the one that reported it, so it must not stand
+		 * as proof of what the replacement runs. The same id is the same site
+		 * with a new key, and keeps its list.
+		 */
+		$current = self::for_site( $client_site_id );
+		if ( null !== $current && $current['registry_site_id'] !== $site_id ) {
+			$changes['plugins']             = null;
+			$changes['plugins_reported_at'] = 0;
+		}
+
+		return self::stamp( $client_site_id, $changes );
 	}
 
 	/**
@@ -323,9 +346,10 @@ final class Integrations {
 	 *
 	 * @param string               $site_id Registry site id.
 	 * @param array<string, mixed> $report  Cleaned report values.
-	 * @return array<string, mixed>|null
+	 * @param int                  $signed_at When the site signed the report (Unix time); 0 for now.
+	 * @return array<string, mixed>|false|null The record; null when the site has no integration (or was replaced); false when the plugin list could not be stored.
 	 */
-	public static function note_report( string $site_id, array $report ): ?array {
+	public static function note_report( string $site_id, array $report, int $signed_at = 0 ): array|false|null {
 		$record = self::by_site_id( $site_id );
 
 		if ( null === $record ) {
@@ -345,7 +369,63 @@ final class Integrations {
 			$changes['mail_checked_at'] = bwx_forge_now();
 		}
 
-		return self::stamp( $record['client_site_id'], $changes );
+		$stamped = self::stamp( $record['client_site_id'], $changes, $site_id );
+
+		// A site on an older connector sends no list. That is not a site with no
+		// plugins, so the last list stays.
+		if ( null !== $stamped && isset( $report['plugins'] ) && is_array( $report['plugins'] ) ) {
+			// The site's own signing time, as sent: it is one clock, so it orders the
+			// site's reports against each other whatever it says against ours.
+			$saved = self::save_plugins( $record, array_values( $report['plugins'] ), $signed_at > 0 ? $signed_at : bwx_forge_now() );
+
+			if ( null === $saved ) {
+				return false;
+			}
+
+			if ( $saved ) {
+				$stamped = self::for_site( $record['client_site_id'] );
+			}
+		}
+
+		return $stamped;
+	}
+
+	/**
+	 * Stores a site's plugin list unless one signed at the same moment or later is
+	 * already stored (#718).
+	 *
+	 * Two reports can arrive out of order, and the older must not put back what
+	 * the site has since changed: after a rollback the runner would read the old
+	 * release as still live. The signed timestamp says which was sent later, and
+	 * the comparison is in the statement so two reports landing together cannot
+	 * both pass a check made beforehand. The stamp is whole seconds, so a second
+	 * report in the same second as the stored one cannot be told apart from it and
+	 * is left out; the site sends another soon enough.
+	 *
+	 * @param array<string, mixed>              $record    The integration the report is for.
+	 * @param array<int, array<string, string>> $plugins   Cleaned plugin list.
+	 * @param int                               $signed_at When the report was signed.
+	 * @return bool|null True when stored, false when an equal or newer list was already there, null when the write failed.
+	 */
+	private static function save_plugins( array $record, array $plugins, int $signed_at ): ?bool {
+		global $wpdb;
+
+		$table = Schema::integrations_table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
+				"UPDATE {$table} SET plugins = %s, plugins_reported_at = %d, record_version = record_version + 1 WHERE client_site_id = %s AND registry_site_id = %s AND plugins_reported_at < %d",
+				(string) wp_json_encode( $plugins ),
+				$signed_at,
+				$record['client_site_id'],
+				$record['registry_site_id'],
+				$signed_at
+			)
+		);
+
+		return is_int( $changed ) ? $changed > 0 : null;
 	}
 
 	/**
@@ -353,23 +433,43 @@ final class Integrations {
 	 *
 	 * @param string               $client_site_id Client site id.
 	 * @param array<string, mixed> $changes        Columns to set.
+	 * @param string               $only_if_site   When set, write only while this registry site id is still the one on the record.
 	 * @return array<string, mixed>|null Null when nothing was written.
 	 */
-	private static function stamp( string $client_site_id, array $changes ): ?array {
+	private static function stamp( string $client_site_id, array $changes, string $only_if_site = '' ): ?array {
 		global $wpdb;
 
 		$changes['updated_at'] = bwx_forge_now();
+
+		$where   = array( 'client_site_id' => $client_site_id );
+		$formats = array( '%s' );
+
+		/*
+		 * A report can still be in flight when its site is replaced. Tying the
+		 * write to the site that sent it stops the old install putting its plugin
+		 * list back after the reset.
+		 */
+		if ( '' !== $only_if_site ) {
+			$where['registry_site_id'] = $only_if_site;
+			$formats[]                 = '%s';
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
 		$changed = $wpdb->update(
 			Schema::integrations_table(),
 			$changes,
-			array( 'client_site_id' => $client_site_id ),
+			$where,
 			Formats::for_row( $changes ),
-			array( '%s' )
+			$formats
 		);
 
 		if ( false === $changed ) {
+			return null;
+		}
+
+		// Nothing matched: the site was replaced while this was in flight. An
+		// unchanged row also reports 0, so look before deciding.
+		if ( 0 === $changed && '' !== $only_if_site && null === self::by_site_id( $only_if_site ) ) {
 			return null;
 		}
 
@@ -393,6 +493,18 @@ final class Integrations {
 	}
 
 	/**
+	 * The stored plugin list, as a list of slug and version.
+	 *
+	 * @param mixed $stored The column: JSON, or null before any report.
+	 * @return array<int, array{slug: string, version: string}>
+	 */
+	private static function plugins( $stored ): array {
+		$list = is_string( $stored ) && '' !== $stored ? json_decode( $stored, true ) : array();
+
+		return is_array( $list ) ? array_values( $list ) : array();
+	}
+
+	/**
 	 * Turns a database row into the record the rest of the plugin uses, with the
 	 * derived health state on it — nothing should ever have to work that out for
 	 * itself.
@@ -402,29 +514,31 @@ final class Integrations {
 	 */
 	private static function hydrate( array $row ): array {
 		$record = array(
-			'id'               => (string) $row['id'],
-			'client_site_id'   => (string) $row['client_site_id'],
-			'client_id'        => (string) $row['client_id'],
-			'registry_site_id' => (string) $row['registry_site_id'],
-			'key_state'        => (string) $row['key_state'],
-			'key_issued_at'    => (int) $row['key_issued_at'],
-			'key_rotated_at'   => (int) $row['key_rotated_at'],
-			'key_revoked_at'   => (int) $row['key_revoked_at'],
-			'last_seen_at'     => (int) $row['last_seen_at'],
-			'last_report_at'   => (int) $row['last_report_at'],
-			'last_error_code'  => (string) $row['last_error_code'],
-			'last_error_at'    => (int) $row['last_error_at'],
-			'mail_capable'     => (string) $row['mail_capable'],
-			'mail_checked_at'  => (int) $row['mail_checked_at'],
-			'mail_detail'      => (string) $row['mail_detail'],
-			'home_url'         => (string) $row['home_url'],
-			'wp_version'       => (string) $row['wp_version'],
-			'php_version'      => (string) $row['php_version'],
-			'plugin_version'   => (string) $row['plugin_version'],
-			'created_at'       => (int) $row['created_at'],
-			'updated_at'       => (int) $row['updated_at'],
-			'created_by'       => (int) $row['created_by'],
-			'record_version'   => (int) $row['record_version'],
+			'id'                  => (string) $row['id'],
+			'client_site_id'      => (string) $row['client_site_id'],
+			'client_id'           => (string) $row['client_id'],
+			'registry_site_id'    => (string) $row['registry_site_id'],
+			'key_state'           => (string) $row['key_state'],
+			'key_issued_at'       => (int) $row['key_issued_at'],
+			'key_rotated_at'      => (int) $row['key_rotated_at'],
+			'key_revoked_at'      => (int) $row['key_revoked_at'],
+			'last_seen_at'        => (int) $row['last_seen_at'],
+			'last_report_at'      => (int) $row['last_report_at'],
+			'last_error_code'     => (string) $row['last_error_code'],
+			'last_error_at'       => (int) $row['last_error_at'],
+			'mail_capable'        => (string) $row['mail_capable'],
+			'mail_checked_at'     => (int) $row['mail_checked_at'],
+			'mail_detail'         => (string) $row['mail_detail'],
+			'home_url'            => (string) $row['home_url'],
+			'wp_version'          => (string) $row['wp_version'],
+			'php_version'         => (string) $row['php_version'],
+			'plugin_version'      => (string) $row['plugin_version'],
+			'plugins'             => self::plugins( $row['plugins'] ?? null ),
+			'plugins_reported_at' => (int) ( $row['plugins_reported_at'] ?? 0 ),
+			'created_at'          => (int) $row['created_at'],
+			'updated_at'          => (int) $row['updated_at'],
+			'created_by'          => (int) $row['created_by'],
+			'record_version'      => (int) $row['record_version'],
 		);
 
 		$record['health']       = Health::state( $record );
