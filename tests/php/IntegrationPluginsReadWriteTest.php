@@ -212,15 +212,16 @@ final class IntegrationPluginsReadWriteTest extends TestCase {
 	}
 
 	/**
-	 * A signature dated ahead of this server is held to now, so it cannot block
-	 * the reports after it.
+	 * A site whose clock runs ahead of ours is still ordered by its own clock, so
+	 * its older report cannot replace its newer one.
 	 */
-	public function test_a_signature_dated_in_the_future_is_held_to_now(): void {
+	public function test_a_site_clock_ahead_of_ours_still_orders_its_own_reports(): void {
 		$list = array( array( 'slug' => 'akismet', 'version' => '5.3' ) );
 
 		Integrations::note_report( 'reg1', array( 'plugins' => $list ), 1000000 + 240 );
+		Integrations::note_report( 'reg1', array( 'plugins' => $list ), 1000000 + 230 );
 
-		$this->assertSame( 1000000, $GLOBALS['wpdb']->stored_at );
+		$this->assertSame( 1000240, $GLOBALS['wpdb']->stored_at );
 	}
 
 	/**

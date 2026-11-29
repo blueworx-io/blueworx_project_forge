@@ -374,14 +374,9 @@ final class Integrations {
 		// A site on an older connector sends no list. That is not a site with no
 		// plugins, so the last list stays.
 		if ( null !== $stamped && isset( $report['plugins'] ) && is_array( $report['plugins'] ) ) {
-			/*
-			 * A signature may be dated a little ahead of this server's clock, and
-			 * that would hold every later report back until the clock caught up.
-			 * Nothing sent now was signed in the future.
-			 */
-			$now    = bwx_forge_now();
-			$moment = $signed_at > 0 ? min( $signed_at, $now ) : $now;
-			$saved  = self::save_plugins( $record, array_values( $report['plugins'] ), $moment );
+			// The site's own signing time, as sent: it is one clock, so it orders the
+			// site's reports against each other whatever it says against ours.
+			$saved = self::save_plugins( $record, array_values( $report['plugins'] ), $signed_at > 0 ? $signed_at : bwx_forge_now() );
 
 			if ( null === $saved ) {
 				return false;
