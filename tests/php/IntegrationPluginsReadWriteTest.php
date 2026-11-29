@@ -40,6 +40,13 @@ final class IntegrationPluginsReadWriteTest extends TestCase {
 			public int $stored_at = 0;
 
 			/**
+			 * Whether the plugin-list statement fails.
+			 *
+			 * @var bool
+			 */
+			public bool $fail_plugins = false;
+
+			/**
 			 * Every statement that was read.
 			 *
 			 * @var array<int, string>
@@ -148,12 +155,16 @@ final class IntegrationPluginsReadWriteTest extends TestCase {
 			 * @param string $query Prepared query.
 			 * @return int
 			 */
-			public function query( string $query ): int {
-				if ( 1 !== preg_match( '/SET plugins = .*, plugins_reported_at = (\d+), .*plugins_reported_at <= (\d+)$/s', $query, $found ) ) {
+			public function query( string $query ) {
+				if ( 1 !== preg_match( '/SET plugins = .*, plugins_reported_at = (\d+), .*plugins_reported_at < (\d+)$/s', $query, $found ) ) {
 					return 1;
 				}
 
-				if ( $this->stored_at > (int) $found[2] ) {
+				if ( $this->fail_plugins ) {
+					return false;
+				}
+
+				if ( $this->stored_at >= (int) $found[2] ) {
 					return 0;
 				}
 
@@ -185,6 +196,42 @@ final class IntegrationPluginsReadWriteTest extends TestCase {
 
 		Integrations::note_report( 'reg1', array( 'plugins' => $list ), 300 );
 		$this->assertSame( 300, $GLOBALS['wpdb']->stored_at, 'A newer one still lands.' );
+	}
+
+	/**
+	 * A second report signed in the same second is not told apart from the first,
+	 * so it does not replace it.
+	 */
+	public function test_a_report_signed_in_the_same_second_does_not_replace_the_stored_one(): void {
+		$list = array( array( 'slug' => 'akismet', 'version' => '5.3' ) );
+
+		Integrations::note_report( 'reg1', array( 'plugins' => $list ), 200 );
+		Integrations::note_report( 'reg1', array( 'plugins' => $list ), 200 );
+
+		$this->assertSame( 200, $GLOBALS['wpdb']->stored_at );
+	}
+
+	/**
+	 * A signature dated ahead of this server is held to now, so it cannot block
+	 * the reports after it.
+	 */
+	public function test_a_signature_dated_in_the_future_is_held_to_now(): void {
+		$list = array( array( 'slug' => 'akismet', 'version' => '5.3' ) );
+
+		Integrations::note_report( 'reg1', array( 'plugins' => $list ), 1000000 + 240 );
+
+		$this->assertSame( 1000000, $GLOBALS['wpdb']->stored_at );
+	}
+
+	/**
+	 * A plugin list the database would not take is an error, not a success.
+	 */
+	public function test_a_failed_plugin_save_is_reported_as_a_failure(): void {
+		$GLOBALS['wpdb']->fail_plugins = true;
+
+		$this->assertFalse(
+			Integrations::note_report( 'reg1', array( 'plugins' => array( array( 'slug' => 'akismet', 'version' => '5.3' ) ) ), 200 )
+		);
 	}
 
 	/**

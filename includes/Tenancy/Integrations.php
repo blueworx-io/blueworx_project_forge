@@ -347,9 +347,9 @@ final class Integrations {
 	 * @param string               $site_id Registry site id.
 	 * @param array<string, mixed> $report  Cleaned report values.
 	 * @param int                  $signed_at When the site signed the report (Unix time); 0 for now.
-	 * @return array<string, mixed>|null
+	 * @return array<string, mixed>|false|null The record; null when the site has no integration (or was replaced); false when the plugin list could not be stored.
 	 */
-	public static function note_report( string $site_id, array $report, int $signed_at = 0 ): ?array {
+	public static function note_report( string $site_id, array $report, int $signed_at = 0 ): array|false|null {
 		$record = self::by_site_id( $site_id );
 
 		if ( null === $record ) {
@@ -374,7 +374,18 @@ final class Integrations {
 		// A site on an older connector sends no list. That is not a site with no
 		// plugins, so the last list stays.
 		if ( null !== $stamped && isset( $report['plugins'] ) && is_array( $report['plugins'] ) ) {
-			$saved = self::save_plugins( $record, array_values( $report['plugins'] ), $signed_at > 0 ? $signed_at : bwx_forge_now() );
+			/*
+			 * A signature may be dated a little ahead of this server's clock, and
+			 * that would hold every later report back until the clock caught up.
+			 * Nothing sent now was signed in the future.
+			 */
+			$now    = bwx_forge_now();
+			$moment = $signed_at > 0 ? min( $signed_at, $now ) : $now;
+			$saved  = self::save_plugins( $record, array_values( $report['plugins'] ), $moment );
+
+			if ( null === $saved ) {
+				return false;
+			}
 
 			if ( $saved ) {
 				$stamped = self::for_site( $record['client_site_id'] );
@@ -385,20 +396,23 @@ final class Integrations {
 	}
 
 	/**
-	 * Stores a site's plugin list unless a newer one is already stored (#718).
+	 * Stores a site's plugin list unless one signed at the same moment or later is
+	 * already stored (#718).
 	 *
 	 * Two reports can arrive out of order, and the older must not put back what
 	 * the site has since changed: after a rollback the runner would read the old
 	 * release as still live. The signed timestamp says which was sent later, and
 	 * the comparison is in the statement so two reports landing together cannot
-	 * both pass a check made beforehand.
+	 * both pass a check made beforehand. The stamp is whole seconds, so a second
+	 * report in the same second as the stored one cannot be told apart from it and
+	 * is left out; the site sends another soon enough.
 	 *
 	 * @param array<string, mixed>              $record    The integration the report is for.
 	 * @param array<int, array<string, string>> $plugins   Cleaned plugin list.
 	 * @param int                               $signed_at When the report was signed.
-	 * @return bool Whether the list was stored.
+	 * @return bool|null True when stored, false when an equal or newer list was already there, null when the write failed.
 	 */
-	private static function save_plugins( array $record, array $plugins, int $signed_at ): bool {
+	private static function save_plugins( array $record, array $plugins, int $signed_at ): ?bool {
 		global $wpdb;
 
 		$table = Schema::integrations_table();
@@ -407,7 +421,7 @@ final class Integrations {
 		$changed = $wpdb->query(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-				"UPDATE {$table} SET plugins = %s, plugins_reported_at = %d, record_version = record_version + 1 WHERE client_site_id = %s AND registry_site_id = %s AND plugins_reported_at <= %d",
+				"UPDATE {$table} SET plugins = %s, plugins_reported_at = %d, record_version = record_version + 1 WHERE client_site_id = %s AND registry_site_id = %s AND plugins_reported_at < %d",
 				(string) wp_json_encode( $plugins ),
 				$signed_at,
 				$record['client_site_id'],
@@ -416,7 +430,7 @@ final class Integrations {
 			)
 		);
 
-		return is_int( $changed ) && $changed > 0;
+		return is_int( $changed ) ? $changed > 0 : null;
 	}
 
 	/**
