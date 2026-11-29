@@ -729,7 +729,7 @@ final class ClientController {
 			);
 		}
 
-		$updated = Integrations::note_report( $site_id, $checked['values'] );
+		$updated = Integrations::note_report( $site_id, $checked['values'], (int) $request->get_header( Signature::HEADER_TIMESTAMP ) );
 
 		if ( null === $updated ) {
 			return Errors::rest(

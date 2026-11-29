@@ -68,6 +68,15 @@ final class Integrations {
 	public const MAIL_NO = 'no';
 
 	/**
+	 * Every column but the plugin list (#718).
+	 *
+	 * The list can be long and only the runner's card shows it. The lookups that
+	 * serve many sites at once (Standup, Sync, the clients screen) and the signed
+	 * request path read this instead, so they never load or decode it.
+	 */
+	private const LIGHT_COLUMNS = 'id, client_site_id, client_id, registry_site_id, key_state, key_issued_at, key_rotated_at, key_revoked_at, last_seen_at, last_report_at, last_error_code, last_error_at, mail_capable, mail_checked_at, mail_detail, home_url, wp_version, php_version, plugin_version, plugins_reported_at, created_at, updated_at, created_by, record_version';
+
+	/**
 	 * The integration for a client site, creating it if this is the first time
 	 * anybody asked.
 	 *
@@ -150,10 +159,11 @@ final class Integrations {
 			return null;
 		}
 
-		$table = Schema::integrations_table();
+		$table   = Schema::integrations_table();
+		$columns = self::LIGHT_COLUMNS;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE registry_site_id = %s", $site_id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT {$columns} FROM {$table} WHERE registry_site_id = %s", $site_id ), ARRAY_A );
 
 		return is_array( $row ) ? self::hydrate( $row ) : null;
 	}
@@ -170,10 +180,11 @@ final class Integrations {
 	public static function for_client( string $client_id ): array {
 		global $wpdb;
 
-		$table = Schema::integrations_table();
+		$table   = Schema::integrations_table();
+		$columns = self::LIGHT_COLUMNS;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE client_id = %s", $client_id ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT {$columns} FROM {$table} WHERE client_id = %s", $client_id ), ARRAY_A );
 
 		$found = array();
 
@@ -196,10 +207,11 @@ final class Integrations {
 	public static function all(): array {
 		global $wpdb;
 
-		$table = Schema::integrations_table();
+		$table   = Schema::integrations_table();
+		$columns = self::LIGHT_COLUMNS;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
-		$rows = $wpdb->get_results( "SELECT * FROM {$table}", ARRAY_A );
+		$rows = $wpdb->get_results( "SELECT {$columns} FROM {$table}", ARRAY_A );
 
 		$found = array();
 
@@ -334,9 +346,10 @@ final class Integrations {
 	 *
 	 * @param string               $site_id Registry site id.
 	 * @param array<string, mixed> $report  Cleaned report values.
+	 * @param int                  $signed_at When the site signed the report (Unix time); 0 for now.
 	 * @return array<string, mixed>|null
 	 */
-	public static function note_report( string $site_id, array $report ): ?array {
+	public static function note_report( string $site_id, array $report, int $signed_at = 0 ): ?array {
 		$record = self::by_site_id( $site_id );
 
 		if ( null === $record ) {
@@ -351,19 +364,59 @@ final class Integrations {
 			}
 		}
 
-		// A site on an older connector sends no list. That is not a site with no
-		// plugins, so the last list stays.
-		if ( isset( $report['plugins'] ) && is_array( $report['plugins'] ) ) {
-			$changes['plugins']             = (string) wp_json_encode( array_values( $report['plugins'] ) );
-			$changes['plugins_reported_at'] = bwx_forge_now();
-		}
-
 		if ( array_key_exists( 'mail_capable', $report ) ) {
 			$changes['mail_capable']    = (string) $report['mail_capable'];
 			$changes['mail_checked_at'] = bwx_forge_now();
 		}
 
-		return self::stamp( $record['client_site_id'], $changes, $site_id );
+		$stamped = self::stamp( $record['client_site_id'], $changes, $site_id );
+
+		// A site on an older connector sends no list. That is not a site with no
+		// plugins, so the last list stays.
+		if ( null !== $stamped && isset( $report['plugins'] ) && is_array( $report['plugins'] ) ) {
+			$saved = self::save_plugins( $record, array_values( $report['plugins'] ), $signed_at > 0 ? $signed_at : bwx_forge_now() );
+
+			if ( $saved ) {
+				$stamped = self::for_site( $record['client_site_id'] );
+			}
+		}
+
+		return $stamped;
+	}
+
+	/**
+	 * Stores a site's plugin list unless a newer one is already stored (#718).
+	 *
+	 * Two reports can arrive out of order, and the older must not put back what
+	 * the site has since changed: after a rollback the runner would read the old
+	 * release as still live. The signed timestamp says which was sent later, and
+	 * the comparison is in the statement so two reports landing together cannot
+	 * both pass a check made beforehand.
+	 *
+	 * @param array<string, mixed>              $record    The integration the report is for.
+	 * @param array<int, array<string, string>> $plugins   Cleaned plugin list.
+	 * @param int                               $signed_at When the report was signed.
+	 * @return bool Whether the list was stored.
+	 */
+	private static function save_plugins( array $record, array $plugins, int $signed_at ): bool {
+		global $wpdb;
+
+		$table = Schema::integrations_table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
+				"UPDATE {$table} SET plugins = %s, plugins_reported_at = %d, record_version = record_version + 1 WHERE client_site_id = %s AND registry_site_id = %s AND plugins_reported_at <= %d",
+				(string) wp_json_encode( $plugins ),
+				$signed_at,
+				$record['client_site_id'],
+				$record['registry_site_id'],
+				$signed_at
+			)
+		);
+
+		return is_int( $changed ) && $changed > 0;
 	}
 
 	/**
