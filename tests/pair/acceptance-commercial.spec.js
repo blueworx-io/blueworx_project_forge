@@ -17,6 +17,8 @@ import * as Forge from '../e2e/helpers/forge.js';
 const RUN = `comm${Date.now()}`;
 const STAMP = RUN.replace(/[^a-z0-9]/gi, '');
 const GRANTED = 200;
+// Ten hours of work, plus at most ten minutes each for review and delivery (2.234.1).
+const PLANNED = 10.34;
 
 const TO_UP_NEXT = [
   'triage',
@@ -102,7 +104,7 @@ test.describe('the commercial acceptance criteria', () => {
     const planned = await Forge.walkTo(pair.studio, first, TO_UP_NEXT, { seats });
 
     // Reserved on planning.
-    expect((await Forge.hourLedger(pair.studio, pair.site.id)).balance).toBe(GRANTED - 13);
+    expect((await Forge.hourLedger(pair.studio, pair.site.id)).balance).toBeCloseTo(GRANTED - PLANNED, 2);
 
     // Spent on starting, and the balance does not move again — the reservation
     // became the spend rather than being charged on top of it.
@@ -120,7 +122,7 @@ test.describe('the commercial acceptance criteria', () => {
       expect(started.status(), await started.text()).toBe(200);
       current = (await started.json()).item;
     }
-    expect((await Forge.hourLedger(pair.studio, pair.site.id)).balance).toBe(GRANTED - 13);
+    expect((await Forge.hourLedger(pair.studio, pair.site.id)).balance).toBeCloseTo(GRANTED - PLANNED, 2);
 
     // And a second piece of work, cancelled while still planned, gives back
     // every hour it was holding.
@@ -129,7 +131,7 @@ test.describe('the commercial acceptance criteria', () => {
       seats: await seatsFor(pair, 'ac14b'),
     });
 
-    expect((await Forge.hourLedger(pair.studio, pair.site.id)).balance).toBe(GRANTED - 26);
+    expect((await Forge.hourLedger(pair.studio, pair.site.id)).balance).toBeCloseTo(GRANTED - 2 * PLANNED, 2);
 
     const cancelled = await pair.studio.post(`/work-items/${alsoPlanned.id}/outcome`, {
       outcome: 'cancelled',
@@ -141,7 +143,7 @@ test.describe('the commercial acceptance criteria', () => {
     expect(
       (await Forge.hourLedger(pair.studio, pair.site.id)).balance,
       'without drift'
-    ).toBe(GRANTED - 13);
+    ).toBeCloseTo(GRANTED - PLANNED, 2);
 
     await pair.close();
   });

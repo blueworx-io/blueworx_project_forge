@@ -18,6 +18,8 @@ const RUN_ID = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 const STAMP = RUN_ID.replace('-', '');
 
 const TO_UP_NEXT = ['triage', 'documentation-period', 'up-next'];
+// Ten hours of work, plus at most ten minutes each for review and delivery (2.234.1).
+const PLANNED = 10.34;
 
 // A fixed week in the future, so the arithmetic is the same whichever day the
 // suite runs on.
@@ -190,7 +192,7 @@ test('a lapsed site cannot spend the hours it still has', async ({ browser, base
 
   expect(hours, 'the hours check refused the move').toBeTruthy();
   expect(hours.hours.because).toBe('no_package');
-  expect(hours.hours.needed).toBe(13);
+  expect(hours.hours.needed).toBeCloseTo(PLANNED, 2);
 
   /*
    * And the capacity reason did not answer this question. It is a decision
