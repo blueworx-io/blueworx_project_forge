@@ -36,6 +36,13 @@ final class RoleHours {
 	public const DELIVERY_RATIO = 0.1;
 
 	/**
+	 * The most either seeded figure can be: ten minutes. Most review happens
+	 * in the chat with Claude, so a share of a big estimate overstated it and
+	 * made the reviewer's capacity spike. People can still type more.
+	 */
+	public const MAX_SEEDED_HOURS = 0.17;
+
+	/**
 	 * Fills in the two supporting figures where nobody has spoken about them.
 	 *
 	 * @param array<string, mixed> $changes What is being written.
@@ -77,7 +84,7 @@ final class RoleHours {
 				continue;
 			}
 
-			$changes[ $column ] = round( $primary * $ratio, 2 );
+			$changes[ $column ] = min( self::MAX_SEEDED_HOURS, round( $primary * $ratio, 2 ) );
 		}
 
 		return $changes;

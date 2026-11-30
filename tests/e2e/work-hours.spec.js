@@ -17,7 +17,7 @@ const ADMIN_USER = process.env.WP_ADMIN_USER ?? 'admin';
 const ADMIN_PASS = process.env.WP_ADMIN_PASS ?? 'admin';
 const RUN_ID = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-// Ten for the Primary User, and CAP-2 seeds two and one for the other seats.
+// Ten for the Primary User, and two and one set for the other seats.
 // Thirteen is the figure every assertion below is about.
 const PRIMARY_HOURS = 10;
 const PLANNED = 13;
@@ -46,6 +46,8 @@ function planFor(people, hours = PRIMARY_HOURS) {
     planned_start: '2026-10-05',
     planned_due: '2026-10-09',
     hours_primary: hours,
+    hours_review: 2,
+    hours_delivery: 1,
   };
 }
 
