@@ -85,7 +85,7 @@ final class ClientReviewerTest extends TestCase {
 		);
 
 		$this->assertArrayNotHasKey( 'hours_review', $seeded );
-		$this->assertSame( 1.0, $seeded['hours_delivery'], 'the deliverer is still seeded' );
+		$this->assertSame( 0.17, $seeded['hours_delivery'], 'the deliverer is still seeded' );
 	}
 
 	public function test_nor_when_the_item_already_names_the_client(): void {

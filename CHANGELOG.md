@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
+## [2.234.1] - 2026-11-30
+
+### Changed
+
+- Forge now fills in at most 10 minutes each for review and delivery time, instead of 20% and 10% of the estimate. Most review happens in the chat, so the bigger figures made the reviewer's capacity spike. You can still type more on a card that needs it.
+
 ## [2.234.0] - 2026-11-28
 
 ### Added
