@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, messageFor } from '../api';
 import { Button, Panel, Tag } from '../kit';
 import type { Tone } from '../kit';
@@ -34,6 +34,7 @@ interface SiteCheck {
 interface Servers {
   connected: boolean;
   sites: SiteCheck[];
+  sites_pending?: number;
   checked_at: number;
   error: string;
   servers: Server[];
@@ -91,42 +92,45 @@ export function ServersScreen() {
   const [ status, setStatus ] = useState< Servers | null >( null );
   const [ busy, setBusy ] = useState( true );
   const [ notice, setNotice ] = useState( '' );
-  const later = useRef< ReturnType< typeof setTimeout > | null >( null );
 
-  /**
-   * Reads the servers; `now` is the Check now button. Busy is set by whoever starts it.
-   *
-   * #629. Check now looks at the flagged sites again after its answer has
-   * gone, so what it shows of them is the last round's; read once more a few
-   * seconds on, to show how they came out.
-   */
-  function read( now: boolean ) {
-    return api< Servers >( now ? '/servers?check=now' : '/servers', { cache: 'fresh' } )
-      .then( ( next ) => {
-        setStatus( next );
-
-        if ( now && ( next.sites ?? [] ).some( ( site ) => ! site.loads ) ) {
-          if ( null !== later.current ) clearTimeout( later.current );
-          later.current = setTimeout( () => void read( false ), 8000 );
-        }
-      } )
+  /** Reads the servers, as they were last seen. Busy is set by whoever starts it. */
+  function read() {
+    return api< Servers >( '/servers', { cache: 'fresh' } )
+      .then( setStatus )
       .catch( ( error ) => setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => setBusy( false ) );
   }
 
+  /**
+   * Check now asks Cloudways, then looks again at the sites that were not
+   * loading, a couple at a time (#629): each answer carries what the last batch
+   * found, and the next is asked for while any are waiting.
+   */
   function check() {
     setBusy( true );
     setNotice( '' );
-    void read( true );
+
+    void ( async () => {
+      try {
+        let next = await api< Servers >( '/servers?check=now', { cache: 'fresh' } );
+        setStatus( next );
+
+        // The bound is a guard: a batch always takes sites off the queue.
+        for ( let batches = 0; 0 < ( next.sites_pending ?? 0 ) && batches < 100; batches++ ) {
+          next = await api< Servers >( '/servers?retry=1', { cache: 'fresh' } );
+          setStatus( next );
+        }
+      } catch ( error ) {
+        setNotice( messageFor( error, 'The servers could not be read.' ) );
+      } finally {
+        setBusy( false );
+      }
+    } )();
   }
 
   // Opening the page is a check (busy starts true), unless one was made a few minutes ago.
   useEffect( () => {
-    void read( false );
-
-    return () => {
-      if ( null !== later.current ) clearTimeout( later.current );
-    };
+    void read();
   }, [] );
 
   if ( null === status && busy ) {
@@ -147,6 +151,11 @@ export function ServersScreen() {
           </div>
         ) }
         <Screen state="empty" title="Cloudways is not connected" detail="Connect it in Settings, under Connections, to see the servers here." />
+        { '' !== notice && (
+          <p className="bwx-notice" role="alert">
+            { notice }
+          </p>
+        ) }
         <SitesNotLoading sites={ status.sites ?? [] } />
       </div>
     );

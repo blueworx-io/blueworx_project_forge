@@ -39,6 +39,11 @@ final class SiteCheck {
 	public const HOOK = 'bwx_forge_site_check';
 
 	/**
+	 * Where the sites waiting for Check now to look at them again are kept.
+	 */
+	public const QUEUE = 'bwx_forge_site_check_queue';
+
+	/**
 	 * The job's interval.
 	 */
 	public const INTERVAL = 'bwx_forge_quarter_hour';
@@ -56,16 +61,10 @@ final class SiteCheck {
 	private const BUDGET = 240;
 
 	/**
-	 * How many flagged sites Check now looks at again, so one press stays short.
+	 * How many flagged sites one Check now batch looks at again: few enough
+	 * that a batch of slow ones stays well under a host's request limit.
 	 */
-	private const RETRY_BATCH = 5;
-
-	/**
-	 * Whether this request has already queued its retry.
-	 *
-	 * @var bool
-	 */
-	private static $retry_queued = false;
+	private const RETRY_BATCH = 2;
 
 	/**
 	 * Hooks up the scheduled visit, scheduling it lazily like the other jobs,
@@ -122,15 +121,14 @@ final class SiteCheck {
 	 * the end, and a result never replaces a newer one. A scheduled round and
 	 * a Check now that overlap therefore cannot undo each other.
 	 *
-	 * @param array<int, array<string, mixed>>|null $sites        Client sites to visit; the active ones when null.
-	 * @param bool                                  $only_failing Visit only the sites last seen not loading, to see whether they are back.
-	 * @param int                                   $limit        Most sites to visit; 0 for no limit but the time budget.
+	 * @param array<int, array<string, mixed>>|null $sites Client sites to visit; the active ones when null.
+	 * @param array<int, string>|null               $only  Visit only these sites, by id; every one when null.
 	 */
-	public static function run( ?array $sites = null, bool $only_failing = false, int $limit = 0 ): void {
+	public static function run( ?array $sites = null, ?array $only = null ): void {
 		$sites   = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
 		$started = time();
 		$before  = self::stored();
-		$order   = array_keys( $sites );
+		$order   = array_keys( null === $only ? $sites : array_intersect_key( $sites, array_flip( $only ) ) );
 		$visited = array();
 
 		// Visited longest ago first, never-visited ones before any.
@@ -149,16 +147,16 @@ final class SiteCheck {
 				$was = null;
 			}
 
-			if ( $only_failing && ( null === $was || ! empty( $was['loads'] ) ) ) {
-				continue;
-			}
-
-			if ( time() - $started > self::BUDGET || ( $limit > 0 && count( $visited ) >= $limit ) ) {
+			if ( time() - $started > self::BUDGET ) {
 				break;
 			}
 
 			$visited[ $id ] = self::visit( $sites[ $id ], $was );
 		}
+
+		// Read again, past any copy this request is holding: another run may
+		// have saved while this one was visiting.
+		wp_cache_delete( self::OPTION, 'options' );
 
 		// What is no longer a site with an address is forgotten.
 		$latest = array_intersect_key( self::stored(), $sites );
@@ -173,38 +171,55 @@ final class SiteCheck {
 	}
 
 	/**
-	 * Looks again at the sites that were not loading, once the answer to the
-	 * request in hand has gone, so Check now never waits on a slow site.
+	 * Line up the sites now flagged for another look, for Check now. Nothing
+	 * is visited here: the screen asks for the batches one at a time, so no
+	 * request waits on more than a few slow sites.
+	 *
+	 * @param array<int, array<string, mixed>>|null $sites Client sites; the active ones when null.
+	 * @return int How many are waiting.
 	 */
-	public static function retry_after_response(): void {
-		if ( ! self::$retry_queued ) {
-			self::$retry_queued = true;
-			add_action( 'shutdown', array( self::class, 'retry' ) );
+	public static function queue_retry( ?array $sites = null ): int {
+		$ids = array();
+
+		foreach ( self::report( $sites ) as $seen ) {
+			if ( ! $seen['loads'] ) {
+				$ids[] = $seen['client_site_id'];
+			}
 		}
+
+		update_option( self::QUEUE, $ids, false );
+
+		return count( $ids );
 	}
 
 	/**
-	 * Looks again at a few of the sites that were not loading.
+	 * Looks again at the next few sites waiting for it.
 	 *
-	 * Nothing here may reach the person who asked: whatever it prints is
-	 * thrown away, and anything that goes wrong is left for the next round.
+	 * @param array<int, array<string, mixed>>|null $sites Client sites; the active ones when null.
+	 * @return int How many are still waiting.
 	 */
-	public static function retry(): void {
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			fastcgi_finish_request();
-		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
-			litespeed_finish_request();
+	public static function retry_next( ?array $sites = null ): int {
+		$queue = self::queued();
+		$batch = array_slice( $queue, 0, self::RETRY_BATCH );
+		$rest  = array_slice( $queue, self::RETRY_BATCH );
+
+		// Taken off first: a batch that fails is not asked for again forever.
+		update_option( self::QUEUE, $rest, false );
+
+		if ( array() !== $batch ) {
+			self::run( $sites, $batch );
 		}
 
-		ob_start();
+		return count( $rest );
+	}
 
-		try {
-			self::run( null, true, self::RETRY_BATCH );
-		} catch ( Throwable $thrown ) {
-			unset( $thrown );
-		} finally {
-			ob_end_clean();
-		}
+	/**
+	 * How many sites are waiting for Check now to look at them again.
+	 *
+	 * @return int
+	 */
+	public static function pending(): int {
+		return count( self::queued() );
 	}
 
 	/**
@@ -335,5 +350,18 @@ final class SiteCheck {
 		$stored = get_option( self::OPTION, array() );
 
 		return is_array( $stored ) ? $stored : array();
+	}
+
+	/**
+	 * The ids waiting for another look.
+	 *
+	 * @return array<int, string>
+	 */
+	private static function queued(): array {
+		wp_cache_delete( self::QUEUE, 'options' );
+
+		$queue = get_option( self::QUEUE, array() );
+
+		return is_array( $queue ) ? array_values( array_map( 'strval', $queue ) ) : array();
 	}
 }

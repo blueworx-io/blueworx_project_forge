@@ -730,6 +730,18 @@ function wp_remote_request( string $url, array $args = array() ) {
 }
 
 /**
+ * Stub. There is no object cache in the unit tests, so nothing to clear (#629).
+ *
+ * @param string $key   Cache key.
+ * @param string $group Cache group.
+ * @return bool
+ */
+function wp_cache_delete( string $key, string $group = '' ): bool {
+	unset( $key, $group );
+	return true;
+}
+
+/**
  * Stub. The safe read (#629), drawing on the same queue as the rest.
  *
  * @param string               $url  Request URL.

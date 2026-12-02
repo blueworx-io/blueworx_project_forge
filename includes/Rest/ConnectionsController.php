@@ -277,21 +277,39 @@ final class ConnectionsController {
 	public static function servers( WP_REST_Request $request ) {
 		$now = 'now' === (string) $request->get_param( 'check' );
 
-		// #629. Check now also looks again at the sites that were not loading,
-		// after this answer has gone: a slow site never holds the page up.
+		// #629. Check now lines up the sites that were not loading; the screen
+		// then asks for them to be looked at again a couple at a time
+		// (`retry`), so no request waits on more than a few slow sites.
 		if ( $now ) {
-			SiteCheck::retry_after_response();
+			SiteCheck::queue_retry();
+		}
+
+		if ( '' !== (string) $request->get_param( 'retry' ) ) {
+			SiteCheck::retry_next();
+
+			return rest_ensure_response(
+				array_merge(
+					array(
+						'ok'            => true,
+						'connected'     => CloudwaysSettings::connected(),
+						'sites'         => SiteCheck::report(),
+						'sites_pending' => SiteCheck::pending(),
+					),
+					Status::last()
+				)
+			);
 		}
 
 		if ( ! CloudwaysSettings::connected() ) {
 			return rest_ensure_response(
 				array(
-					'ok'         => true,
-					'connected'  => false,
-					'checked_at' => 0,
-					'error'      => '',
-					'servers'    => array(),
-					'sites'      => SiteCheck::report(),
+					'ok'            => true,
+					'connected'     => false,
+					'checked_at'    => 0,
+					'error'         => '',
+					'servers'       => array(),
+					'sites'         => SiteCheck::report(),
+					'sites_pending' => SiteCheck::pending(),
 				)
 			);
 		}
@@ -301,9 +319,10 @@ final class ConnectionsController {
 		return rest_ensure_response(
 			array_merge(
 				array(
-					'ok'        => true,
-					'connected' => true,
-					'sites'     => SiteCheck::report(),
+					'ok'            => true,
+					'connected'     => true,
+					'sites'         => SiteCheck::report(),
+					'sites_pending' => SiteCheck::pending(),
 				),
 				$status
 			)
