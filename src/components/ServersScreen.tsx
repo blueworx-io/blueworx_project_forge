@@ -20,8 +20,20 @@ interface Server {
   apps: App[];
 }
 
+/** #629. What the last visit to a client site's address found. */
+interface SiteCheck {
+  client_site_id: string;
+  site_name: string;
+  url: string;
+  loads: boolean;
+  detail: string;
+  since: number;
+  checked_at: number;
+}
+
 interface Servers {
   connected: boolean;
+  sites: SiteCheck[];
   checked_at: number;
   error: string;
   servers: Server[];
@@ -41,11 +53,39 @@ function stateWord( state: string ): string {
   return state.charAt( 0 ).toUpperCase() + state.slice( 1 );
 }
 
+/** #629. The client sites that did not load when last visited, whatever their server says. */
+function SitesNotLoading( { sites }: { sites: SiteCheck[] } ) {
+  const down = sites.filter( ( site ) => ! site.loads );
+
+  if ( 0 === down.length ) return null;
+
+  return (
+    <section data-testid="bwx-sites-down" aria-labelledby="bwx-sites-down-title">
+      <Panel title={ <span id="bwx-sites-down-title">Sites not loading</span> }>
+        <ul className="bwx-rules">
+          { down.map( ( site ) => (
+            <li key={ site.client_site_id } className="bwx-moves" data-testid="bwx-site-down" data-site={ site.client_site_id }>
+              <span>
+                <strong>{ site.site_name }</strong>
+                <span className="bwx-hint">{ ` ${ site.url }` }</span>
+              </span>
+              <span data-testid="bwx-site-down-detail">
+                <Tag tone="danger">{ `${ site.detail }, since ${ since( site.since ).toLowerCase() }` }</Tag>
+              </span>
+            </li>
+          ) ) }
+        </ul>
+      </Panel>
+    </section>
+  );
+}
+
 /**
  * #621. Every server on the studio's Cloudways account and what it is doing,
  * with the applications on each matched to their client. Cloudways is asked
  * when this page opens (unless it was asked a few minutes ago) and when Check
- * now is pressed — nothing checks in the background.
+ * now is pressed — nothing checks Cloudways in the background. Whether each
+ * client site loads is checked on a schedule (#629) and shown here as last seen.
  */
 export function ServersScreen() {
   const [ status, setStatus ] = useState< Servers | null >( null );
@@ -76,8 +116,15 @@ export function ServersScreen() {
   }
 
   if ( null !== status && ! status.connected ) {
-    return <Screen state="empty" title="Cloudways is not connected" detail="Connect it in Settings, under Connections, to see the servers here." />;
+    return (
+      <div className="bwx-settings bwx-servers" data-testid="bwx-servers">
+        <Screen state="empty" title="Cloudways is not connected" detail="Connect it in Settings, under Connections, to see the servers here." />
+        <SitesNotLoading sites={ status.sites ?? [] } />
+      </div>
+    );
   }
+
+  const siteFor = ( id: string ) => ( status?.sites ?? [] ).find( ( site ) => site.client_site_id === id );
 
   return (
     <div className="bwx-settings bwx-servers" data-testid="bwx-servers">
@@ -100,6 +147,8 @@ export function ServersScreen() {
           { notice }
         </p>
       ) }
+
+      <SitesNotLoading sites={ status?.sites ?? [] } />
 
       { 0 === ( status?.servers.length ?? 0 ) && <Screen state="empty" title="No servers" detail="Cloudways lists no servers on this account." /> }
 
@@ -129,7 +178,14 @@ export function ServersScreen() {
                     { '' === app.client_site_id ? (
                       <Tag tone="neutral">Not matched to a client</Tag>
                     ) : (
-                      <Tag tone="info">{ app.site_name }</Tag>
+                      <span className="bwx-moves">
+                        <Tag tone="info">{ app.site_name }</Tag>
+                        { false === siteFor( app.client_site_id )?.loads && (
+                          <span data-testid="bwx-app-site-down">
+                            <Tag tone="danger">{ `Site not loading: ${ siteFor( app.client_site_id )?.detail ?? '' }` }</Tag>
+                          </span>
+                        ) }
+                      </span>
                     ) }
                   </li>
                 ) ) }

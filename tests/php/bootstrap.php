@@ -730,6 +730,17 @@ function wp_remote_request( string $url, array $args = array() ) {
 }
 
 /**
+ * Stub. The safe read (#629), drawing on the same queue as the rest.
+ *
+ * @param string               $url  Request URL.
+ * @param array<string, mixed> $args Request arguments.
+ * @return array<string, mixed>|WP_Error
+ */
+function wp_safe_remote_get( string $url, array $args = array() ) {
+	return wp_remote_get( $url, $args );
+}
+
+/**
  * Stub.
  *
  * @param mixed $thing Anything.

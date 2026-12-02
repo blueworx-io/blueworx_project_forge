@@ -808,7 +808,7 @@ export const RULES: RuleSection[] = [
       },
       {
         what: 'Forge asks Cloudways about the servers only when an administrator opens Servers or presses Check now. Opening the page again within five minutes, or pressing Check now within fifteen seconds, shows the last answer.',
-        why: 'Nothing checks in the background yet, and asking Cloudways over and over says nothing new.',
+        why: 'Cloudways is not checked in the background, and asking it over and over says nothing new.',
       },
       {
         what: 'Each application on a server is matched to a client by its address, ignoring https, www and anything after the domain. Applications that match no client are listed as not matched.',
@@ -817,6 +817,10 @@ export const RULES: RuleSection[] = [
       {
         what: 'A server Cloudways last reported as anything but running is on the Daily standup, under The studio itself, for administrators only. If Cloudways can\'t be reached, servers show as unreachable and the standup keeps what Cloudways last reported.',
         why: 'Only administrators can see the servers, and an outage at Cloudways shouldn\'t hide a server that was down or flag every one that wasn\'t.',
+      },
+      {
+        what: 'Every fifteen minutes Forge visits the address of each active client site. A site that gives no answer, times out or answers with a 5xx error is listed under Sites not loading on Servers, and marked on its application, even while its server shows as running. The flag clears by itself the next time the site loads; Check now looks again at the sites that were flagged.',
+        why: 'A server can be running while the site on it is broken, and the client would be the first to notice.',
       },
       {
         what: 'Once the WordPress multisite network is connected, an administrator can create a client\'s site on it from the client\'s page, on any of their sites that has no WordPress site connected yet. The address and title are theirs to choose; the site gets whatever plugins are switched on across the network.',

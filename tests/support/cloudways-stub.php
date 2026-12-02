@@ -31,9 +31,11 @@ function bwx_forge_cloudways_stub_state(): array {
 
 	return array_merge(
 		array(
-			'servers' => array(),
-			'reads'   => 0,
-			'down'    => false,
+			'servers'      => array(),
+			'reads'        => 0,
+			'down'         => false,
+			// #629. Host => 'ok', 'timeout' or an HTTP status.
+			'site_answers' => array(),
 		),
 		is_array( $state ) ? $state : array()
 	);
@@ -103,9 +105,54 @@ add_filter(
 	3
 );
 
+add_filter(
+	'pre_http_request',
+	/**
+	 * Answers Forge's visits to client sites (#629): whatever the spec set for
+	 * that host in `site_answers` — 'ok', 'timeout' or a status such as '503'.
+	 * A host the spec did not set is left to the suite's own outbound block.
+	 *
+	 * @param false|array|WP_Error $answer What an earlier filter decided.
+	 * @param array<string, mixed> $args   The request.
+	 * @param string               $url    Where it was going.
+	 * @return false|array|WP_Error
+	 */
+	static function ( $answer, array $args, string $url ) {
+		$host    = preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ) );
+		$answers = (array) ( bwx_forge_cloudways_stub_state()['site_answers'] ?? array() );
+
+		if ( ! isset( $answers[ $host ] ) ) {
+			return $answer;
+		}
+
+		if ( 'timeout' === $answers[ $host ] ) {
+			return new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out after 10001 milliseconds' );
+		}
+
+		return bwx_forge_cloudways_stub_response( array(), 'ok' === $answers[ $host ] ? 200 : (int) $answers[ $host ] );
+	},
+	PHP_INT_MAX,
+	3
+);
+
 add_action(
 	'rest_api_init',
 	static function (): void {
+		register_rest_route(
+			'bwx-forge-test/v1',
+			'/site-check',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static function () {
+					// What the fifteen-minute job does when it fires.
+					do_action( 'bwx_forge_site_check' );
+
+					return rest_ensure_response( array( 'ran' => true ) );
+				},
+			)
+		);
+
 		register_rest_route(
 			'bwx-forge-test/v1',
 			'/cloudways',
@@ -116,7 +163,7 @@ add_action(
 					$body  = (array) $request->get_json_params();
 					$state = bwx_forge_cloudways_stub_state();
 
-					foreach ( array( 'servers', 'down' ) as $field ) {
+					foreach ( array( 'servers', 'down', 'site_answers' ) as $field ) {
 						if ( array_key_exists( $field, $body ) ) {
 							$state[ $field ] = $body[ $field ];
 						}
