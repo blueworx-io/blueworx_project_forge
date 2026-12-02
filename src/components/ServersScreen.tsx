@@ -90,6 +90,16 @@ const WAIT_FOR = 180000;
 
 /** #629. How long one read may take before the button is free again, in milliseconds. */
 const READ_FOR = 30000;
+let requests = 0;
+
+/** Every request has a path of its own: the app shares one request per path, so a retry on the same path would be handed a stalled one. */
+function pathFor( path: string ): string {
+  requests += 1;
+
+  return `${ path }${ path.includes( '?' ) ? '&' : '?' }r=${ requests }`;
+}
+
+const TOO_SLOW = 'The servers are taking too long to answer. Press Check now to try again.';
 
 /** #629. What is said under the buttons when a check could not be queued or is taking long. */
 function CheckNotes( { notice, status, gaveUp }: { notice: string; status: Servers | null; gaveUp: boolean } ) {
@@ -133,25 +143,30 @@ export function ServersScreen() {
   const mounted = useRef( true );
 
   // Numbers the reads, so an answer that comes back late, after a newer read began, is dropped.
-  const latest = useRef( 0 );
   const latestRead = useRef( 0 );
 
   /** Reads the servers; `now` is the Check now button. Busy is set by whoever starts it. */
   function read( now: boolean ) {
-    const mine = ++latest.current;
     const own = ++latestRead.current;
-    const current = () => mounted.current && mine === latest.current;
+    const current = () => mounted.current && own === latestRead.current;
 
     // A read that never comes back does not hold the button for good.
     const gone = window.setTimeout( () => {
       if ( ! mounted.current || own !== latestRead.current ) return;
 
       setBusy( false );
-      setNotice( 'The servers are taking too long to answer. Press Check now to try again.' );
+      setNotice( TOO_SLOW );
     }, READ_FOR );
 
-    return api< Servers >( now ? '/servers?check=now' : '/servers', { cache: 'fresh' } )
-      .then( ( next ) => current() && setStatus( next ) )
+    return api< Servers >( pathFor( now ? '/servers?check=now' : '/servers' ), { cache: 'fresh' } )
+      .then( ( next ) => {
+        if ( ! current() ) return;
+
+        setStatus( next );
+
+        // It came after all: what said it was late is out of date.
+        setNotice( ( said ) => ( TOO_SLOW === said ? '' : said ) );
+      } )
       .catch( ( error ) => current() && setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => {
         window.clearTimeout( gone );
@@ -184,19 +199,20 @@ export function ServersScreen() {
   // While the sites that were not loading are being looked at again, read again.
   // An answer that cannot be read is said so and ends the waiting.
   useEffect( () => {
-    if ( ! checking || gaveUp ) return undefined;
+    if ( ! checking || gaveUp || busy ) return undefined;
 
     const timer = window.setTimeout( () => {
-      const mine = ++latest.current;
-      const current = () => mounted.current && mine === latest.current;
+      // Not an answer to keep if a read was started since: that read says more.
+      const started = latestRead.current;
+      const current = () => mounted.current && started === latestRead.current;
 
-      api< Servers >( '/servers', { cache: 'fresh' } )
+      api< Servers >( pathFor( '/servers' ), { cache: 'fresh' } )
         .then( ( next ) => current() && setStatus( next ) )
         .catch( ( error ) => current() && setNotice( messageFor( error, 'The servers could not be read.' ) ) );
     }, POLL_EVERY );
 
     return () => window.clearTimeout( timer );
-  }, [ status, checking, gaveUp ] );
+  }, [ status, checking, gaveUp, busy ] );
 
   // Waiting is for so long, by the clock: a read that never comes back cannot hold the button.
   useEffect( () => {

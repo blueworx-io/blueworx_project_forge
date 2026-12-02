@@ -314,6 +314,7 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		SiteCheck::asked( $sites );
 
 		$this->assertFalse( SiteCheck::checking( $sites ) );
+		$this->assertTrue( SiteCheck::failed() );
 		$this->assertFalse( SiteCheck::ask( $sites ) );
 	}
 

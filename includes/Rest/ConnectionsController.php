@@ -286,7 +286,7 @@ final class ConnectionsController {
 			'sites'        => SiteCheck::report(),
 			'checking'     => SiteCheck::checking(),
 			// The job could not be queued: the screen says so and Check now can be pressed again.
-			'queue_failed' => ! $queued,
+			'queue_failed' => ! $queued || SiteCheck::failed(),
 		);
 
 		if ( ! CloudwaysSettings::connected() ) {

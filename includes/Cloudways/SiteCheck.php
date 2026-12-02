@@ -170,9 +170,14 @@ final class SiteCheck {
 		$visited = self::visit_all( $sites, self::pending( $sites ) );
 
 		if ( $visited > 0 && array() !== self::pending( $sites ) && ! self::schedule_now() ) {
-			// Not set going: the sites are left for the next round, and a Check now
-			// that was waiting on them is not waited for, so it can be pressed again.
-			delete_option( self::ASKED );
+			// Not set going: the sites are left for the next round. A Check now that
+			// was waiting on them is no longer waited for, and says so, so it can be
+			// pressed again.
+			$asked = get_option( self::ASKED, array() );
+
+			if ( is_array( $asked ) && array() !== $asked ) {
+				update_option( self::ASKED, array_merge( $asked, array( 'failed' => true ) ), false );
+			}
 		}
 	}
 
@@ -229,6 +234,16 @@ final class SiteCheck {
 	}
 
 	/**
+	 * Whether the last Check now left sites unvisited, because the job to carry
+	 * on with them could not be set going.
+	 */
+	public static function failed(): bool {
+		$asked = get_option( self::ASKED, array() );
+
+		return is_array( $asked ) && ! empty( $asked['failed'] ) && bwx_forge_now() - (int) ( $asked['at'] ?? 0 ) <= self::WAIT;
+	}
+
+	/**
 	 * Whether a Check now is still to be done, for sites that have an address.
 	 *
 	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
@@ -238,6 +253,7 @@ final class SiteCheck {
 
 		return is_array( $asked )
 			&& isset( $asked['count'], $asked['at'] )
+			&& empty( $asked['failed'] )
 			&& bwx_forge_now() - (int) $asked['at'] <= self::WAIT
 			&& array() !== self::flagged( $sites, (int) $asked['count'] );
 	}
