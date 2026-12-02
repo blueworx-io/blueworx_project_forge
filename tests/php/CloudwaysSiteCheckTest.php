@@ -40,7 +40,13 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		$GLOBALS['bwx_forge_test_now']           = 1000000;
 		$GLOBALS['bwx_forge_test_single_events'] = array();
 		$GLOBALS['bwx_forge_test_spawned']       = 0;
-		unset( $GLOBALS['bwx_forge_test_options'][ SiteCheck::ASKED ] );
+		unset(
+			$GLOBALS['bwx_forge_test_options'][ SiteCheck::ASKED ],
+			$GLOBALS['bwx_forge_test_options'][ SiteCheck::COUNT ],
+			$GLOBALS['bwx_forge_test_options'][ SiteCheck::ROUND ],
+			$GLOBALS['bwx_forge_test_filters'],
+			$GLOBALS['bwx_forge_test_schedule_fails']
+		);
 		unset( $GLOBALS['bwx_forge_test_options'][ SiteCheck::OPTION ] );
 	}
 
@@ -229,6 +235,61 @@ final class CloudwaysSiteCheckTest extends TestCase {
 
 		$requested = array_column( $GLOBALS['bwx_forge_test_http_requests'], 'url' );
 		$this->assertSame( array( 'https://site3.test/' ), $requested );
+	}
+
+	public function test_check_now_in_the_same_second_a_site_was_flagged_still_looks_again(): void {
+		$sites = $this->two_flagged_and_one_loading();
+
+		// The flag was made in this very second.
+		$GLOBALS['bwx_forge_test_now'] -= 60;
+		SiteCheck::ask( $sites );
+
+		$this->site_says( 200 );
+		$this->site_says( 200 );
+		SiteCheck::asked( $sites );
+
+		$this->assertCount( 2, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+	}
+
+	public function test_check_now_says_so_when_the_job_cannot_be_queued_and_can_be_pressed_again(): void {
+		$sites = $this->two_flagged_and_one_loading();
+
+		$GLOBALS['bwx_forge_test_schedule_fails'] = true;
+		$this->assertFalse( SiteCheck::ask( $sites ) );
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+		$this->assertArrayNotHasKey( SiteCheck::ASKED, $GLOBALS['bwx_forge_test_options'] );
+
+		unset( $GLOBALS['bwx_forge_test_schedule_fails'] );
+		$this->assertTrue( SiteCheck::ask( $sites ) );
+		$this->assertTrue( SiteCheck::checking( $sites ) );
+	}
+
+	public function test_a_round_that_runs_out_of_time_sets_another_job_going_for_the_rest(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		$calls = 0;
+
+		// Time is up after the first visit.
+		$GLOBALS['bwx_forge_test_filters']['bwx_forge_site_check_budget'] = static function ( $budget ) use ( &$calls ) {
+			return 0 === $calls++ ? $budget : -1;
+		};
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->site_says( 200 );
+		}
+
+		SiteCheck::scheduled( $sites );
+
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_single_events'] );
+
+		// The next job carries on with the sites the round has not got to, and ends the round.
+		unset( $GLOBALS['bwx_forge_test_filters'] );
+		SiteCheck::asked( $sites );
+		SiteCheck::asked( $sites );
+
+		$this->assertCount( 3, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_single_events'] );
 	}
 
 	public function test_the_scheduled_job_saves_each_site_as_it_is_visited_and_forgets_none_it_still_has(): void {

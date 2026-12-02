@@ -36,9 +36,22 @@ final class SiteCheck {
 	public const OPTION = 'bwx_forge_site_checks';
 
 	/**
-	 * Where the time of the last Check now is kept.
+	 * Where Check now is kept: the visit it is waiting for, and when it was pressed.
 	 */
 	public const ASKED = 'bwx_forge_site_checks_asked';
+
+	/**
+	 * How many visits have been made, ever. Each saved result carries its number,
+	 * so "seen since" is a matter of order and never of two visits landing in the
+	 * same second.
+	 */
+	public const COUNT = 'bwx_forge_site_checks_count';
+
+	/**
+	 * The visit number the current round started at: every site last seen at or
+	 * before it is still to be visited in this round.
+	 */
+	public const ROUND = 'bwx_forge_site_checks_round';
 
 	/**
 	 * The scheduled job: every active site.
@@ -46,7 +59,7 @@ final class SiteCheck {
 	public const HOOK = 'bwx_forge_site_check';
 
 	/**
-	 * The one-off job Check now sets going: the sites that were flagged.
+	 * The one-off job Check now, and a round that ran out of time, set going.
 	 */
 	public const HOOK_NOW = 'bwx_forge_site_check_now';
 
@@ -61,11 +74,18 @@ final class SiteCheck {
 	private const TIMEOUT = 10;
 
 	/**
-	 * How long one job keeps visiting before it leaves the rest for the next,
-	 * in seconds. The sites visited longest ago go first, so every site comes
-	 * round.
+	 * How many redirects a visit follows.
 	 */
-	private const BUDGET = 240;
+	private const REDIRECTS = 2;
+
+	/**
+	 * How long one job keeps starting visits, in seconds. WordPress holds its
+	 * cron lock for sixty seconds, so a job has to be over inside that: this,
+	 * plus the longest one visit can take (the timeout for the address and for
+	 * each redirect), stays under it. What a job leaves is picked up straight
+	 * away by another one-off job, so a round still gets round every site.
+	 */
+	private const BUDGET = 25;
 
 	/**
 	 * How long a Check now is waited for, in seconds. After that it is taken as
@@ -82,7 +102,8 @@ final class SiteCheck {
 	 * Every visit is made by one of the two jobs below, and WordPress runs its
 	 * jobs one after another, never side by side. That is all that keeps two
 	 * visits from overlapping, and it is enough: nothing else visits a site or
-	 * saves what a visit found, and a request from the screen only asks.
+	 * saves what a visit found, a request from the screen only asks, and no job
+	 * outlasts the sixty seconds WordPress holds its cron lock for.
 	 */
 	public static function register(): void {
 		add_filter( 'cron_schedules', array( self::class, 'schedules' ) );
@@ -121,23 +142,22 @@ final class SiteCheck {
 	}
 
 	/**
-	 * The recurring job: every active site. A parameter that may be an empty
-	 * string, because WordPress hands a hooked function one when an action has
-	 * no arguments.
+	 * The recurring job: starts a round, which visits every active site. A
+	 * parameter that may be an empty string, because WordPress hands a hooked
+	 * function one when an action has no arguments.
 	 *
 	 * @param mixed $sites Client sites to visit; the active ones unless an array.
 	 */
 	public static function scheduled( $sites = null ): void {
-		$sites = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
+		update_option( self::ROUND, (int) get_option( self::COUNT, 0 ), false );
 
-		self::forget_gone( $sites );
-		self::visit_all( $sites, array_keys( $sites ) );
+		self::asked( $sites );
 	}
 
 	/**
-	 * The one-off job after Check now: the sites that were flagged and have not
-	 * been visited since it was pressed. What is left when the time runs out is
-	 * picked up by another one-off job.
+	 * What both jobs do: visit what is still to be visited. A round that runs
+	 * out of time, or a Check now with more flagged sites than one job can look
+	 * at, sets another one-off job going for the rest.
 	 *
 	 * @param mixed $sites Client sites; the active ones unless an array.
 	 */
@@ -146,10 +166,10 @@ final class SiteCheck {
 
 		self::forget_gone( $sites );
 
-		$pending = self::pending( $sites );
+		$visited = self::visit_all( $sites, self::pending( $sites ) );
 
-		if ( self::visit_all( $sites, $pending ) < count( $pending ) ) {
-			self::run_soon();
+		if ( $visited > 0 && array() !== self::pending( $sites ) ) {
+			self::schedule_now();
 		}
 	}
 
@@ -159,24 +179,40 @@ final class SiteCheck {
 	 * the one-off job going, so a slow site never holds a request up.
 	 *
 	 * @param array<int, array<string, mixed>>|null $sites Client sites; the active ones when null.
+	 * @return bool False when the job could not be set going, so the note was not left.
 	 */
-	public static function ask( ?array $sites = null ): void {
+	public static function ask( ?array $sites = null ): bool {
 		$sites = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
 
 		// One is already on its way.
 		if ( self::waiting( $sites ) ) {
-			return;
+			return true;
 		}
 
-		$asked = bwx_forge_now();
+		$count = (int) get_option( self::COUNT, 0 );
 
 		// Nothing is flagged, so nothing to look at again.
-		if ( array() === self::pending( $sites, $asked ) ) {
-			return;
+		if ( array() === self::flagged( $sites, $count ) ) {
+			return true;
 		}
 
-		update_option( self::ASKED, $asked, false );
-		self::run_soon();
+		// The note first: the job is free to start the moment it is set going.
+		update_option(
+			self::ASKED,
+			array(
+				'count' => $count,
+				'at'    => bwx_forge_now(),
+			),
+			false
+		);
+
+		if ( self::schedule_now() ) {
+			return true;
+		}
+
+		delete_option( self::ASKED );
+
+		return false;
 	}
 
 	/**
@@ -195,37 +231,74 @@ final class SiteCheck {
 	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
 	 */
 	private static function waiting( array $sites ): bool {
-		$asked = (int) get_option( self::ASKED, 0 );
+		$asked = get_option( self::ASKED, array() );
 
-		return $asked > 0 && bwx_forge_now() - $asked <= self::WAIT && array() !== self::pending( $sites );
+		return is_array( $asked )
+			&& isset( $asked['count'], $asked['at'] )
+			&& bwx_forge_now() - (int) $asked['at'] <= self::WAIT
+			&& array() !== self::flagged( $sites, (int) $asked['count'] );
 	}
 
 	/**
 	 * Sets the one-off job going.
+	 *
+	 * @return bool Whether one is set going.
 	 */
-	private static function run_soon(): void {
+	private static function schedule_now(): bool {
 		wp_schedule_single_event( time(), self::HOOK_NOW );
+
+		// An identical one already waiting makes scheduling say no, and is as good.
+		if ( false === wp_next_scheduled( self::HOOK_NOW ) ) {
+			return false;
+		}
+
 		spawn_cron();
+
+		return true;
 	}
 
 	/**
-	 * The flagged sites not visited since Check now was pressed.
+	 * The sites that were not loading when last seen, and not seen since the
+	 * visit numbered `$count`.
 	 *
 	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
-	 * @param int|null                            $asked When it was pressed; what is kept when null.
+	 * @param int                                 $count The visit number to be seen after.
 	 * @return array<int, string>
 	 */
-	private static function pending( array $sites, ?int $asked = null ): array {
-		$asked   = $asked ?? (int) get_option( self::ASKED, 0 );
-		$pending = array();
+	private static function flagged( array $sites, int $count ): array {
+		$flagged = array();
 
 		foreach ( self::stored() as $id => $seen ) {
-			if ( isset( $sites[ $id ] ) && (string) $sites[ $id ]['url'] === (string) $seen['url'] && ! $seen['loads'] && (int) $seen['checked_at'] < $asked ) {
+			if ( isset( $sites[ $id ] ) && (string) $sites[ $id ]['url'] === (string) $seen['url'] && ! $seen['loads'] && (int) ( $seen['seq'] ?? 0 ) <= $count ) {
+				$flagged[] = (string) $id;
+			}
+		}
+
+		return $flagged;
+	}
+
+	/**
+	 * What is still to be visited: the flagged sites Check now was pressed for,
+	 * and every site the current round has not got to.
+	 *
+	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
+	 * @return array<int, string>
+	 */
+	private static function pending( array $sites ): array {
+		$round   = (int) get_option( self::ROUND, 0 );
+		$asked   = get_option( self::ASKED, array() );
+		$stored  = self::stored();
+		$pending = is_array( $asked ) && isset( $asked['count'] ) ? self::flagged( $sites, (int) $asked['count'] ) : array();
+
+		foreach ( array_keys( $sites ) as $id ) {
+			$seen = $stored[ $id ] ?? null;
+
+			if ( null === $seen || (int) ( $seen['seq'] ?? 0 ) <= $round ) {
 				$pending[] = (string) $id;
 			}
 		}
 
-		return $pending;
+		return array_values( array_unique( $pending ) );
 	}
 
 	/**
@@ -246,12 +319,13 @@ final class SiteCheck {
 		usort(
 			$ids,
 			static function ( string $a, string $b ) use ( $stored ): int {
-				return (int) ( $stored[ $a ]['checked_at'] ?? 0 ) <=> (int) ( $stored[ $b ]['checked_at'] ?? 0 );
+				return (int) ( $stored[ $a ]['seq'] ?? 0 ) <=> (int) ( $stored[ $b ]['seq'] ?? 0 );
 			}
 		);
 
 		foreach ( $ids as $id ) {
-			if ( time() - $started > self::BUDGET ) {
+			// Asked each time round, so a test can stop a job after one visit without waiting.
+			if ( time() - $started >= (int) apply_filters( 'bwx_forge_site_check_budget', self::BUDGET ) ) {
 				break;
 			}
 
@@ -262,7 +336,12 @@ final class SiteCheck {
 				$was = null;
 			}
 
-			$stored[ $id ] = self::visit( $sites[ $id ], $was );
+			$result        = self::visit( $sites[ $id ], $was );
+			$result['seq'] = (int) get_option( self::COUNT, 0 ) + 1;
+
+			update_option( self::COUNT, $result['seq'], false );
+
+			$stored[ $id ] = $result;
 
 			update_option( self::OPTION, $stored, false );
 			++$count;
@@ -337,7 +416,7 @@ final class SiteCheck {
 				$url,
 				array(
 					'timeout'             => self::TIMEOUT,
-					'redirection'         => 3,
+					'redirection'         => self::REDIRECTS,
 					'limit_response_size' => 1024,
 					'user-agent'          => 'Blueworx Forge site check',
 				)

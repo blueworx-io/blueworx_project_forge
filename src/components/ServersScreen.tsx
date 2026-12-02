@@ -36,6 +36,8 @@ interface Servers {
   sites: SiteCheck[];
   /** Sites that were not loading are being looked at again, in the background. */
   checking: boolean;
+  /** Check now could not set the background job going. */
+  queue_failed: boolean;
   checked_at: number;
   error: string;
   servers: Server[];
@@ -82,9 +84,32 @@ function SitesNotLoading( { sites }: { sites: SiteCheck[] } ) {
   );
 }
 
-/** #629. How often, and how many times, the screen asks whether the sites have been looked at again. */
+/** #629. How often the screen asks whether the sites have been looked at again, and how long it waits for them, in milliseconds. */
 const POLL_EVERY = 3000;
-const POLL_LIMIT = 60;
+const WAIT_FOR = 180000;
+
+/** #629. What is said under the buttons when a check could not be queued or is taking long. */
+function CheckNotes( { notice, status, gaveUp }: { notice: string; status: Servers | null; gaveUp: boolean } ) {
+  return (
+    <>
+      { '' !== notice && (
+        <p className="bwx-notice" role="alert">
+          { notice }
+        </p>
+      ) }
+      { true === status?.queue_failed && (
+        <p className="bwx-notice" role="alert" data-testid="bwx-servers-queue-failed">
+          Check now could not queue the sites to be looked at again. Press it again to retry.
+        </p>
+      ) }
+      { gaveUp && (
+        <p className="bwx-notice" role="status" data-testid="bwx-servers-gave-up">
+          Some sites are still waiting to be checked, so what is shown may be out of date. What is found will show here when this page is next opened.
+        </p>
+      ) }
+    </>
+  );
+}
 
 /**
  * #621. Every server on the studio's Cloudways account and what it is doing,
@@ -99,7 +124,8 @@ export function ServersScreen() {
   const [ status, setStatus ] = useState< Servers | null >( null );
   const [ busy, setBusy ] = useState( true );
   const [ notice, setNotice ] = useState( '' );
-  const [ polled, setPolled ] = useState( 0 );
+  const [ gaveUp, setGaveUp ] = useState( false );
+  const [ pressed, setPressed ] = useState( 0 );
 
   const mounted = useRef( true );
 
@@ -114,7 +140,8 @@ export function ServersScreen() {
   function check() {
     setBusy( true );
     setNotice( '' );
-    setPolled( 0 );
+    setGaveUp( false );
+    setPressed( ( count ) => count + 1 );
     void read( true );
   }
 
@@ -129,30 +156,33 @@ export function ServersScreen() {
     };
   }, [] );
 
+  const checking = true === status?.checking;
+
   // While the sites that were not loading are being looked at again, read again.
   // An answer that cannot be read is said so and ends the waiting.
   useEffect( () => {
-    if ( ! status?.checking ) return undefined;
-
-    if ( polled >= POLL_LIMIT ) return undefined;
+    if ( ! checking || gaveUp ) return undefined;
 
     const timer = window.setTimeout( () => {
       api< Servers >( '/servers', { cache: 'fresh' } )
-        .then( ( next ) => {
-          if ( ! mounted.current ) return;
-
-          setPolled( ( count ) => count + 1 );
-          setStatus( next );
-        } )
+        .then( ( next ) => mounted.current && setStatus( next ) )
         .catch( ( error ) => mounted.current && setNotice( messageFor( error, 'The servers could not be read.' ) ) );
     }, POLL_EVERY );
 
     return () => window.clearTimeout( timer );
-  }, [ status, polled ] );
+  }, [ status, checking, gaveUp ] );
+
+  // Waiting is for so long, by the clock: a read that never comes back cannot hold the button.
+  useEffect( () => {
+    if ( ! checking ) return undefined;
+
+    const timer = window.setTimeout( () => setGaveUp( true ), WAIT_FOR );
+
+    return () => window.clearTimeout( timer );
+  }, [ checking, pressed ] );
 
   // Still waiting on the sites, unless the answer could not be read or it is taking too long.
-  const gaveUp = true === status?.checking && polled >= POLL_LIMIT;
-  const waiting = busy || ( true === status?.checking && '' === notice && ! gaveUp );
+  const waiting = busy || ( checking && '' === notice && ! gaveUp );
 
   if ( null === status && busy ) {
     return <Screen state="loading" detail="Asking Cloudways about the servers." />;
@@ -172,11 +202,7 @@ export function ServersScreen() {
           </div>
         ) }
         <Screen state="empty" title="Cloudways is not connected" detail="Connect it in Settings, under Connections, to see the servers here." />
-        { '' !== notice && (
-          <p className="bwx-notice" role="alert">
-            { notice }
-          </p>
-        ) }
+        <CheckNotes notice={ notice } status={ status } gaveUp={ gaveUp && checking } />
         <SitesNotLoading sites={ status.sites ?? [] } />
       </div>
     );
@@ -200,14 +226,7 @@ export function ServersScreen() {
           { `Cloudways could not be asked: ${ status?.error ?? '' } The standup still shows what Cloudways last reported.` }
         </p>
       ) }
-      { '' !== notice && (
-        <p className="bwx-notice" role="alert">
-          { notice }
-        </p>
-      ) }
-      { gaveUp && (
-        <p className="bwx-notice" role="status">Some sites are still waiting to be checked. What is found will show here when this page is next opened.</p>
-      ) }
+      <CheckNotes notice={ notice } status={ status } gaveUp={ gaveUp && checking } />
 
       <SitesNotLoading sites={ status?.sites ?? [] } />
 

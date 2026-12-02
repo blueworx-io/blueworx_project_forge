@@ -280,13 +280,13 @@ final class ConnectionsController {
 		// #629. Check now also asks for the sites that were not loading to be
 		// looked at again. That is only asked for here: one background job does
 		// the visiting, and the screen reads `checking` until it has.
-		if ( $now ) {
-			SiteCheck::ask();
-		}
+		$queued = ! $now || SiteCheck::ask();
 
 		$extra = array(
-			'sites'    => SiteCheck::report(),
-			'checking' => SiteCheck::checking(),
+			'sites'        => SiteCheck::report(),
+			'checking'     => SiteCheck::checking(),
+			// The job could not be queued: the screen says so and Check now can be pressed again.
+			'queue_failed' => ! $queued,
 		);
 
 		if ( ! CloudwaysSettings::connected() ) {

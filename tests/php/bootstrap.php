@@ -737,8 +737,28 @@ function wp_remote_request( string $url, array $args = array() ) {
  * @return bool
  */
 function wp_schedule_single_event( int $timestamp, string $hook ): bool {
+	if ( ! empty( $GLOBALS['bwx_forge_test_schedule_fails'] ) ) {
+		return false;
+	}
+
 	$GLOBALS['bwx_forge_test_single_events'][] = array( $timestamp, $hook );
 	return true;
+}
+
+/**
+ * Stub. When the next job on a hook is due, from the one-off jobs recorded (#629).
+ *
+ * @param string $hook The action.
+ * @return int|false
+ */
+function wp_next_scheduled( string $hook ) {
+	foreach ( $GLOBALS['bwx_forge_test_single_events'] ?? array() as $event ) {
+		if ( $event[1] === $hook ) {
+			return $event[0];
+		}
+	}
+
+	return false;
 }
 
 /**

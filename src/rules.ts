@@ -819,7 +819,7 @@ export const RULES: RuleSection[] = [
         why: 'Only administrators can see the servers, and an outage at Cloudways shouldn\'t hide a server that was down or flag every one that wasn\'t.',
       },
       {
-        what: 'Every fifteen minutes Forge visits the address of each active client site. A site that gives no answer, times out or answers with a 5xx error is listed under Sites not loading on Servers, and marked on its application, even while its server shows as running. The flag clears by itself the next time the site loads; Check now asks for the sites that were flagged to be looked at again, in the background, and the page shows the answers as they come in. Only one site is checked at a time.',
+        what: 'Every fifteen minutes Forge visits the address of each active client site. A site that gives no answer, times out or answers with a 5xx error is listed under Sites not loading on Servers, and marked on its application, even while its server shows as running. The flag clears by itself the next time the site loads; Check now asks for the sites that were flagged to be looked at again, in the background, and the page shows the answers as they come in. Only one site is checked at a time, and a round that runs long carries straight on with the sites it did not reach.',
         why: 'A server can be running while the site on it is broken, and the client would be the first to notice.',
       },
       {
