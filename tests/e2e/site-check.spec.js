@@ -33,10 +33,18 @@ async function sitesSay(answers) {
   await cloudwaysSays(admin.api.request, { site_answers: answers });
 }
 
-/** Fires the scheduled visit, as WordPress cron would. */
-async function visitSites() {
-  const answer = await admin.api.request.post(FIRE);
+/** Fires a job, as WordPress cron would: the scheduled round, or the one-off look after Check now. */
+async function visitSites(job = 'round') {
+  const answer = await admin.api.request.post(`${FIRE}?job=${job}`);
   expect(answer.ok()).toBe(true);
+}
+
+/** Presses Check now, then fires the one-off job it has set going, as WordPress cron would. */
+async function pressCheckNow(page) {
+  const asked = page.waitForResponse((answer) => answer.url().includes('check=now'));
+  await page.getByTestId('bwx-servers-check').click();
+  await asked;
+  await visitSites('now');
 }
 
 test.beforeAll(async ({ browser, baseURL }) => {
@@ -95,7 +103,7 @@ test('the flag clears when the site loads again, on Check now and on the next sc
   await openServers(page);
   await expect(page.getByTestId('bwx-site-down').filter({ hasText: `Site broken ${RUN}` })).toBeVisible({ timeout: 60000 });
 
-  await page.getByTestId('bwx-servers-check').click();
+  await pressCheckNow(page);
   await expect(page.getByTestId('bwx-site-down').filter({ hasText: `Site broken ${RUN}` })).toHaveCount(0, { timeout: 60000 });
   await expect(page.locator(`[data-site="${siteIds.slow}"]`)).toContainText('Timed out');
 
@@ -123,6 +131,6 @@ test('without Cloudways, flagged sites are still listed and Check now still clea
   await expect(page.locator(`[data-site="${siteIds.broken}"]`)).toContainText('Error 500');
 
   await sitesSay({ [HOSTS.loads]: 'ok', [HOSTS.slow]: 'ok', [HOSTS.broken]: 'ok' });
-  await page.getByTestId('bwx-servers-check').click();
+  await pressCheckNow(page);
   await expect(page.locator(`[data-site="${siteIds.broken}"]`)).toHaveCount(0, { timeout: 60000 });
 });

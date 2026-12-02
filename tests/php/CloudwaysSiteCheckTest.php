@@ -38,6 +38,9 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		$GLOBALS['bwx_forge_test_http']          = array();
 		$GLOBALS['bwx_forge_test_http_requests'] = array();
 		$GLOBALS['bwx_forge_test_now']           = 1000000;
+		$GLOBALS['bwx_forge_test_single_events'] = array();
+		$GLOBALS['bwx_forge_test_spawned']       = 0;
+		unset( $GLOBALS['bwx_forge_test_options'][ SiteCheck::ASKED ] );
 		unset( $GLOBALS['bwx_forge_test_options'][ SiteCheck::OPTION ] );
 	}
 
@@ -58,7 +61,7 @@ final class CloudwaysSiteCheckTest extends TestCase {
 	public function test_a_site_that_loads_is_not_flagged(): void {
 		$this->site_says( 200 );
 
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$report = SiteCheck::report( $this->sites );
 
 		$this->assertCount( 1, $report );
@@ -70,18 +73,18 @@ final class CloudwaysSiteCheckTest extends TestCase {
 
 	public function test_a_site_that_answers_with_a_404_or_a_redirect_still_loads(): void {
 		$this->site_says( 404 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$this->assertTrue( SiteCheck::report( $this->sites )[0]['loads'] );
 
 		$this->site_says( 302 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$this->assertTrue( SiteCheck::report( $this->sites )[0]['loads'] );
 	}
 
 	public function test_a_site_that_times_out_is_flagged(): void {
 		$this->site_says( new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out after 10001 milliseconds' ) );
 
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$report = SiteCheck::report( $this->sites );
 
 		$this->assertFalse( $report[0]['loads'] );
@@ -91,7 +94,7 @@ final class CloudwaysSiteCheckTest extends TestCase {
 	public function test_a_site_that_does_not_answer_is_flagged(): void {
 		$this->site_says( new WP_Error( 'http_request_failed', 'cURL error 6: Could not resolve host' ) );
 
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 
 		$this->assertFalse( SiteCheck::report( $this->sites )[0]['loads'] );
 		$this->assertSame( 'No answer', SiteCheck::report( $this->sites )[0]['detail'] );
@@ -100,7 +103,7 @@ final class CloudwaysSiteCheckTest extends TestCase {
 	public function test_a_site_that_returns_a_5xx_is_flagged_with_the_error(): void {
 		$this->site_says( 503 );
 
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$report = SiteCheck::report( $this->sites );
 
 		$this->assertFalse( $report[0]['loads'] );
@@ -109,11 +112,11 @@ final class CloudwaysSiteCheckTest extends TestCase {
 
 	public function test_the_flag_clears_when_the_site_loads_again_and_keeps_when_it_started(): void {
 		$this->site_says( 500 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 
 		$GLOBALS['bwx_forge_test_now'] += 900;
 		$this->site_says( 502 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$still = SiteCheck::report( $this->sites )[0];
 
 		$this->assertFalse( $still['loads'] );
@@ -122,14 +125,19 @@ final class CloudwaysSiteCheckTest extends TestCase {
 
 		$GLOBALS['bwx_forge_test_now'] += 900;
 		$this->site_says( 200 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 		$back = SiteCheck::report( $this->sites )[0];
 
 		$this->assertTrue( $back['loads'] );
 		$this->assertSame( 1001800, $back['since'] );
 	}
 
-	public function test_a_retry_looks_at_one_named_site_and_only_a_site_that_has_an_address(): void {
+	/**
+	 * Gets two sites flagged and the clock moved on, ready for Check now.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function two_flagged_and_one_loading(): array {
 		$sites = array();
 
 		for ( $i = 1; $i <= 3; $i++ ) {
@@ -138,50 +146,116 @@ final class CloudwaysSiteCheckTest extends TestCase {
 				'name' => 'Site ' . $i,
 				'url'  => "https://site{$i}.test/",
 			);
-			$this->site_says( 500 );
 		}
 
-		SiteCheck::run( $sites );
+		$this->site_says( 500 );
+		$this->site_says( 200 );
+		$this->site_says( 500 );
+		SiteCheck::scheduled( $sites );
 		$GLOBALS['bwx_forge_test_http_requests'] = array();
+		$GLOBALS['bwx_forge_test_now']          += 60;
 
-		$this->site_says( 200 );
-		$this->site_says( 200 );
-		SiteCheck::retry( array( 'cst_2', 'cst_3', 'nobody' ), $sites );
-
-		$this->assertCount( 1, $GLOBALS['bwx_forge_test_http_requests'] );
-		$this->assertSame( 'https://site2.test/', $GLOBALS['bwx_forge_test_http_requests'][0]['url'] );
-
-		$loads = array_column( SiteCheck::report( $sites ), 'loads', 'client_site_id' );
-		$this->assertTrue( $loads['cst_2'] );
-		$this->assertFalse( $loads['cst_1'] );
-		$this->assertFalse( $loads['cst_3'] );
-
-		SiteCheck::retry( array( 'nobody' ), $sites );
-		$this->assertCount( 1, $GLOBALS['bwx_forge_test_http_requests'] );
+		return $sites;
 	}
 
-	public function test_a_lock_left_by_a_run_that_died_does_not_stop_results_being_saved(): void {
-		$GLOBALS['bwx_forge_test_options']['bwx_forge_site_checks_lock'] = (string) ( time() - 600 );
-		$this->site_says( 500 );
+	public function test_check_now_visits_nothing_itself_and_sets_one_job_going(): void {
+		$sites = $this->two_flagged_and_one_loading();
 
-		SiteCheck::run( $this->sites );
+		SiteCheck::ask( $sites );
+		SiteCheck::ask( $sites );
 
-		$this->assertFalse( SiteCheck::report( $this->sites )[0]['loads'] );
-		$this->assertArrayNotHasKey( 'bwx_forge_site_checks_lock', $GLOBALS['bwx_forge_test_options'] );
+		$this->assertSame( array(), $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_single_events'] );
+		$this->assertSame( SiteCheck::HOOK_NOW, $GLOBALS['bwx_forge_test_single_events'][0][1] );
+		$this->assertSame( 1, $GLOBALS['bwx_forge_test_spawned'] );
+		$this->assertTrue( SiteCheck::checking( $sites ) );
+	}
+
+	public function test_check_now_with_nothing_flagged_does_nothing(): void {
+		$this->site_says( 200 );
+		SiteCheck::scheduled( $this->sites );
+		$GLOBALS['bwx_forge_test_now'] += 60;
+
+		SiteCheck::ask( $this->sites );
+
+		$this->assertSame( array(), $GLOBALS['bwx_forge_test_single_events'] ?? array() );
+		$this->assertFalse( SiteCheck::checking( $this->sites ) );
+	}
+
+	public function test_the_job_after_check_now_looks_again_only_at_the_flagged_sites_and_keeps_every_result(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+
+		// Site 1 comes back, site 3 is still down; site 2 was loading and is left alone.
+		$this->site_says( 200 );
+		$this->site_says( 502 );
+		SiteCheck::asked( $sites );
+
+		$requested = array_column( $GLOBALS['bwx_forge_test_http_requests'], 'url' );
+		sort( $requested );
+		$this->assertSame( array( 'https://site1.test/', 'https://site3.test/' ), $requested );
+
+		$report = array_column( SiteCheck::report( $sites ), null, 'client_site_id' );
+		$this->assertCount( 3, $report );
+		$this->assertTrue( $report['cst_1']['loads'] );
+		$this->assertTrue( $report['cst_2']['loads'] );
+		$this->assertSame( 1000000, $report['cst_2']['checked_at'] );
+		$this->assertFalse( $report['cst_3']['loads'] );
+		$this->assertSame( 'Error 502', $report['cst_3']['detail'] );
+		$this->assertSame( 1000000, $report['cst_3']['since'] );
+
+		// Seen again, so the screen can stop waiting, and nothing more is set going.
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_single_events'] );
+	}
+
+	public function test_a_check_now_is_not_waited_for_for_ever(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+		$this->assertTrue( SiteCheck::checking( $sites ) );
+
+		$GLOBALS['bwx_forge_test_now'] += 601;
+
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+	}
+
+	public function test_a_site_whose_address_changed_is_not_looked_at_again_for_its_old_flag(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+
+		$sites[0]['url'] = 'https://moved.test/';
+		$this->site_says( 200 );
+		SiteCheck::asked( $sites );
+
+		$requested = array_column( $GLOBALS['bwx_forge_test_http_requests'], 'url' );
+		$this->assertSame( array( 'https://site3.test/' ), $requested );
+	}
+
+	public function test_the_scheduled_job_saves_each_site_as_it_is_visited_and_forgets_none_it_still_has(): void {
+		$sites = $this->two_flagged_and_one_loading();
+
+		$this->site_says( 200 );
+		$this->site_says( 200 );
+		$this->site_says( 200 );
+		SiteCheck::scheduled( $sites );
+
+		$this->assertCount( 3, SiteCheck::report( $sites ) );
+		$this->assertCount( 3, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertSame( array( true ), array_values( array_unique( array_column( SiteCheck::report( $sites ), 'loads' ) ) ) );
 	}
 
 	public function test_a_site_that_is_gone_is_forgotten(): void {
 		$this->site_says( 500 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 
 		$this->assertSame( array(), SiteCheck::report( array() ) );
-		SiteCheck::run( array() );
+		SiteCheck::scheduled( array() );
 		$this->assertSame( array(), SiteCheck::report( $this->sites ) );
 	}
 
 	public function test_a_result_for_an_old_address_is_not_reported_for_the_new_one(): void {
 		$this->site_says( 500 );
-		SiteCheck::run( $this->sites );
+		SiteCheck::scheduled( $this->sites );
 
 		$moved           = $this->sites;
 		$moved[0]['url'] = 'https://new-acme.test/';
@@ -190,36 +264,10 @@ final class CloudwaysSiteCheckTest extends TestCase {
 
 	}
 
-	public function test_a_run_does_not_undo_a_newer_result_for_a_site_it_visited_earlier(): void {
-		$this->site_says( 200 );
-		SiteCheck::run( $this->sites );
-
-		// A newer check lands while an older run is still going.
-		$GLOBALS['bwx_forge_test_now'] += 100;
-		update_option(
-			SiteCheck::OPTION,
-			array(
-				'cst_acme' => array(
-					'url'        => 'https://acme.test/',
-					'loads'      => false,
-					'detail'     => 'Error 500',
-					'since'      => 1000100,
-					'checked_at' => 1000100,
-				),
-			)
-		);
-
-		$GLOBALS['bwx_forge_test_now'] = 1000000;
-		$this->site_says( 200 );
-		SiteCheck::run( $this->sites );
-
-		$this->assertFalse( SiteCheck::report( $this->sites )[0]['loads'] );
-	}
-
 	public function test_an_address_without_a_scheme_is_visited_over_https(): void {
 		$this->site_says( 200 );
 
-		SiteCheck::run(
+		SiteCheck::scheduled(
 			array(
 				array(
 					'id'   => 'cst_bare',

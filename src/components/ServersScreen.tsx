@@ -34,6 +34,8 @@ interface SiteCheck {
 interface Servers {
   connected: boolean;
   sites: SiteCheck[];
+  /** Sites that were not loading are being looked at again, in the background. */
+  checking: boolean;
   checked_at: number;
   error: string;
   servers: Server[];
@@ -80,102 +82,77 @@ function SitesNotLoading( { sites }: { sites: SiteCheck[] } ) {
   );
 }
 
-/**
- * #629. The Check now in progress, if any. Kept outside the screen so that a
- * screen opened while it runs (the app's refresh replaces this one) waits for
- * it to finish before it reads, rather than showing what it was about to change.
- */
-let checking: Promise< void > | null = null;
-
-/** What the last Check now could not do, for a screen opened before it ended. */
-let checkFailed = '';
+/** #629. How often, and how many times, the screen asks whether the sites have been looked at again. */
+const POLL_EVERY = 3000;
+const POLL_LIMIT = 60;
 
 /**
  * #621. Every server on the studio's Cloudways account and what it is doing,
  * with the applications on each matched to their client. Cloudways is asked
  * when this page opens (unless it was asked a few minutes ago) and when Check
  * now is pressed — nothing checks Cloudways in the background. Whether each
- * client site loads is checked on a schedule (#629) and shown here as last seen.
+ * client site loads is checked on a schedule (#629) and shown here as last
+ * seen; Check now also asks for the sites that were not loading to be looked at
+ * again, which happens in the background, so the screen reads again until it has.
  */
 export function ServersScreen() {
   const [ status, setStatus ] = useState< Servers | null >( null );
   const [ busy, setBusy ] = useState( true );
   const [ notice, setNotice ] = useState( '' );
+  const [ polled, setPolled ] = useState( 0 );
 
   const mounted = useRef( true );
 
-  /** Reads the servers, as they were last seen. Busy is set by whoever starts it. */
-  function read() {
-    return ( checking ?? Promise.resolve() )
-      .then( () => api< Servers >( '/servers', { cache: 'fresh' } ) )
-      .then( ( next ) => {
-        if ( ! mounted.current ) return;
-
-        setStatus( next );
-
-        // A Check now that ended while no screen was here to say so.
-        if ( '' !== checkFailed ) setNotice( checkFailed );
-        checkFailed = '';
-      } )
+  /** Reads the servers; `now` is the Check now button. Busy is set by whoever starts it. */
+  function read( now: boolean ) {
+    return api< Servers >( now ? '/servers?check=now' : '/servers', { cache: 'fresh' } )
+      .then( ( next ) => mounted.current && setStatus( next ) )
       .catch( ( error ) => mounted.current && setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => mounted.current && setBusy( false ) );
   }
 
-  /**
-   * Check now asks Cloudways, then looks again at every site that was not
-   * loading, one request each (#629), so no request waits on more than a slow
-   * site or two. Each answer carries what the last one found. A site that
-   * cannot be looked at is said so at the end and the rest go on.
-   */
   function check() {
     setBusy( true );
     setNotice( '' );
-    checkFailed = '';
-
-    const work = ( async () => {
-      let failed = '';
-
-      try {
-        const first = await api< Servers >( '/servers?check=now', { cache: 'fresh' } );
-
-        if ( mounted.current ) setStatus( first );
-
-        for ( const site of ( first.sites ?? [] ).filter( ( seen ) => ! seen.loads ) ) {
-          try {
-            const next = await api< Servers >( `/servers?retry=${ encodeURIComponent( site.client_site_id ) }`, { cache: 'fresh' } );
-
-            if ( mounted.current ) setStatus( next );
-          } catch ( error ) {
-            failed = messageFor( error, 'The servers could not be read.' );
-          }
-        }
-      } catch ( error ) {
-        failed = messageFor( error, 'The servers could not be read.' );
-      } finally {
-        if ( mounted.current ) {
-          if ( '' !== failed ) setNotice( failed );
-          setBusy( false );
-        } else {
-          checkFailed = failed;
-        }
-      }
-    } )();
-
-    checking = work.finally( () => {
-      checking = null;
-    } );
+    setPolled( 0 );
+    void read( true );
   }
 
   // Opening the page is a check (busy starts true), unless one was made a few minutes ago.
   useEffect( () => {
     // Set again: in development React runs the cleanup once as the screen opens.
     mounted.current = true;
-    void read();
+    void read( false );
 
     return () => {
       mounted.current = false;
     };
   }, [] );
+
+  // While the sites that were not loading are being looked at again, read again.
+  // An answer that cannot be read is said so and ends the waiting.
+  useEffect( () => {
+    if ( ! status?.checking ) return undefined;
+
+    if ( polled >= POLL_LIMIT ) return undefined;
+
+    const timer = window.setTimeout( () => {
+      api< Servers >( '/servers', { cache: 'fresh' } )
+        .then( ( next ) => {
+          if ( ! mounted.current ) return;
+
+          setPolled( ( count ) => count + 1 );
+          setStatus( next );
+        } )
+        .catch( ( error ) => mounted.current && setNotice( messageFor( error, 'The servers could not be read.' ) ) );
+    }, POLL_EVERY );
+
+    return () => window.clearTimeout( timer );
+  }, [ status, polled ] );
+
+  // Still waiting on the sites, unless the answer could not be read or it is taking too long.
+  const gaveUp = true === status?.checking && polled >= POLL_LIMIT;
+  const waiting = busy || ( true === status?.checking && '' === notice && ! gaveUp );
 
   if ( null === status && busy ) {
     return <Screen state="loading" detail="Asking Cloudways about the servers." />;
@@ -187,9 +164,9 @@ export function ServersScreen() {
         { ( status.sites ?? [] ).some( ( site ) => ! site.loads ) && (
           <div className="bwx-moves bwx-servers-head">
             <p className="bwx-hint" aria-live="polite">
-              { busy ? 'Checking…' : 'Sites that were not loading can be checked again.' }
+              { waiting ? 'Checking…' : 'Sites that were not loading can be checked again.' }
             </p>
-            <Button size="sm" variant="secondary" disabled={ busy } data-testid="bwx-servers-check" onClick={ check }>
+            <Button size="sm" variant="secondary" disabled={ waiting } data-testid="bwx-servers-check" onClick={ check }>
               Check now
             </Button>
           </div>
@@ -211,9 +188,9 @@ export function ServersScreen() {
     <div className="bwx-settings bwx-servers" data-testid="bwx-servers">
       <div className="bwx-moves bwx-servers-head">
         <p className="bwx-hint" data-testid="bwx-servers-checked" aria-live="polite">
-          { busy ? 'Checking…' : `Checked ${ since( status?.checked_at ).toLowerCase() }` }
+          { waiting ? 'Checking…' : `Checked ${ since( status?.checked_at ).toLowerCase() }` }
         </p>
-        <Button size="sm" variant="secondary" disabled={ busy } data-testid="bwx-servers-check" onClick={ check }>
+        <Button size="sm" variant="secondary" disabled={ waiting } data-testid="bwx-servers-check" onClick={ check }>
           Check now
         </Button>
       </div>
@@ -227,6 +204,9 @@ export function ServersScreen() {
         <p className="bwx-notice" role="alert">
           { notice }
         </p>
+      ) }
+      { gaveUp && (
+        <p className="bwx-notice" role="status">Some sites are still waiting to be checked. What is found will show here when this page is next opened.</p>
       ) }
 
       <SitesNotLoading sites={ status?.sites ?? [] } />

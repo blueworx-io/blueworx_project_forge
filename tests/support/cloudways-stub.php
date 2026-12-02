@@ -144,9 +144,10 @@ add_action(
 			array(
 				'methods'             => 'POST',
 				'permission_callback' => '__return_true',
-				'callback'            => static function () {
-					// What the fifteen-minute job does when it fires.
-					do_action( 'bwx_forge_site_check' );
+				'callback'            => static function ( WP_REST_Request $request ) {
+					// What WordPress cron does when a job is due: the fifteen-minute
+					// round, or (job=now) the one-off look after Check now.
+					do_action( 'now' === $request->get_param( 'job' ) ? 'bwx_forge_site_check_now' : 'bwx_forge_site_check' );
 
 					return rest_ensure_response( array( 'ran' => true ) );
 				},

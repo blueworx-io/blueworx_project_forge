@@ -277,49 +277,41 @@ final class ConnectionsController {
 	public static function servers( WP_REST_Request $request ) {
 		$now = 'now' === (string) $request->get_param( 'check' );
 
-		// #629. Check now asks Cloudways; the screen then names the sites that
-		// were not loading, one request each (`retry`), so no request waits on
-		// more than a slow site or two.
-		$retry = sanitize_text_field( (string) $request->get_param( 'retry' ) );
-
-		if ( '' !== $retry ) {
-			SiteCheck::retry( explode( ',', $retry ) );
-
-			return rest_ensure_response(
-				array_merge(
-					array(
-						'ok'        => true,
-						'connected' => CloudwaysSettings::connected(),
-						'sites'     => SiteCheck::report(),
-					),
-					Status::last()
-				)
-			);
+		// #629. Check now also asks for the sites that were not loading to be
+		// looked at again. That is only asked for here: one background job does
+		// the visiting, and the screen reads `checking` until it has.
+		if ( $now ) {
+			SiteCheck::ask();
 		}
+
+		$extra = array(
+			'sites'    => SiteCheck::report(),
+			'checking' => SiteCheck::checking(),
+		);
 
 		if ( ! CloudwaysSettings::connected() ) {
 			return rest_ensure_response(
-				array(
-					'ok'         => true,
-					'connected'  => false,
-					'checked_at' => 0,
-					'error'      => '',
-					'servers'    => array(),
-					'sites'      => SiteCheck::report(),
+				array_merge(
+					array(
+						'ok'         => true,
+						'connected'  => false,
+						'checked_at' => 0,
+						'error'      => '',
+						'servers'    => array(),
+					),
+					$extra
 				)
 			);
 		}
-
-		$status = Status::read( $now );
 
 		return rest_ensure_response(
 			array_merge(
 				array(
 					'ok'        => true,
 					'connected' => true,
-					'sites'     => SiteCheck::report(),
 				),
-				$status
+				$extra,
+				Status::read( $now )
 			)
 		);
 	}

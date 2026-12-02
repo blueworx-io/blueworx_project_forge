@@ -730,34 +730,22 @@ function wp_remote_request( string $url, array $args = array() ) {
 }
 
 /**
- * Stub. Adds an option only if there is none, as WordPress does (#629).
+ * Stub. Records the one-off jobs Forge sets going (#629).
  *
- * @param string $option Option name.
- * @param mixed  $value  Value.
+ * @param int    $timestamp When.
+ * @param string $hook      The action.
  * @return bool
  */
-function add_option( string $option, $value = '', string $deprecated = '', $autoload = 'yes' ): bool {
-	unset( $deprecated, $autoload );
-
-	if ( isset( $GLOBALS['bwx_forge_test_options'][ $option ] ) ) {
-		return false;
-	}
-
-	$GLOBALS['bwx_forge_test_options'][ $option ] = $value;
-
+function wp_schedule_single_event( int $timestamp, string $hook ): bool {
+	$GLOBALS['bwx_forge_test_single_events'][] = array( $timestamp, $hook );
 	return true;
 }
 
 /**
- * Stub. There is no object cache in the unit tests, so nothing to clear (#629).
- *
- * @param string $key   Cache key.
- * @param string $group Cache group.
- * @return bool
+ * Stub. Counts the nudges to run cron (#629).
  */
-function wp_cache_delete( string $key, string $group = '' ): bool {
-	unset( $key, $group );
-	return true;
+function spawn_cron(): void {
+	$GLOBALS['bwx_forge_test_spawned'] = (int) ( $GLOBALS['bwx_forge_test_spawned'] ?? 0 ) + 1;
 }
 
 /**

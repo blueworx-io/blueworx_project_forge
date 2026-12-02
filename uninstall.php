@@ -23,7 +23,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 $bwx_forge_options = array(
 	'bwx_forge_app_page_id',
 	'bwx_forge_site_checks',
-	'bwx_forge_site_checks_lock',
+	'bwx_forge_site_checks_asked',
 );
 
 foreach ( $bwx_forge_options as $bwx_forge_option ) {

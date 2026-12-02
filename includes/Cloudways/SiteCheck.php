@@ -36,14 +36,19 @@ final class SiteCheck {
 	public const OPTION = 'bwx_forge_site_checks';
 
 	/**
-	 * The scheduled job.
+	 * Where the time of the last Check now is kept.
+	 */
+	public const ASKED = 'bwx_forge_site_checks_asked';
+
+	/**
+	 * The scheduled job: every active site.
 	 */
 	public const HOOK = 'bwx_forge_site_check';
 
 	/**
-	 * Held while results are saved, so two runs cannot save over each other.
+	 * The one-off job Check now sets going: the sites that were flagged.
 	 */
-	private const LOCK = 'bwx_forge_site_checks_lock';
+	public const HOOK_NOW = 'bwx_forge_site_check_now';
 
 	/**
 	 * The job's interval.
@@ -56,27 +61,33 @@ final class SiteCheck {
 	private const TIMEOUT = 10;
 
 	/**
-	 * How long one scheduled run keeps visiting before it leaves the rest for
-	 * the next, in seconds. The sites visited longest ago go first, so every
-	 * site comes round.
+	 * How long one job keeps visiting before it leaves the rest for the next,
+	 * in seconds. The sites visited longest ago go first, so every site comes
+	 * round.
 	 */
 	private const BUDGET = 240;
 
 	/**
-	 * How many sites one Check now request looks at: a site can take its
-	 * timeout again for each redirect it follows, so one is what stays well
-	 * under a host's request limit.
+	 * How long a Check now is waited for, in seconds. After that it is taken as
+	 * not going to happen, so a job that never runs does not leave the screen
+	 * waiting for good.
 	 */
-	private const RETRY_BATCH = 1;
+	private const WAIT = 600;
 
 	/**
-	 * Hooks up the scheduled visit, scheduling it lazily like the other jobs,
-	 * so a site that updated into this feature gets it without being
+	 * Hooks up the visits, scheduling the recurring one lazily like the other
+	 * jobs, so a site that updated into this feature gets it without being
 	 * reactivated.
+	 *
+	 * Every visit is made by one of the two jobs below, and WordPress runs its
+	 * jobs one after another, never side by side. That is all that keeps two
+	 * visits from overlapping, and it is enough: nothing else visits a site or
+	 * saves what a visit found, and a request from the screen only asks.
 	 */
 	public static function register(): void {
 		add_filter( 'cron_schedules', array( self::class, 'schedules' ) );
 		add_action( self::HOOK, array( self::class, 'scheduled' ) );
+		add_action( self::HOOK_NOW, array( self::class, 'asked' ) );
 
 		// Not only from the admin: a studio that works in the app alone gets it too.
 		if ( false === wp_next_scheduled( self::HOOK ) ) {
@@ -102,133 +113,175 @@ final class SiteCheck {
 	}
 
 	/**
-	 * Clears the scheduled visit.
+	 * Clears the scheduled visits.
 	 */
 	public static function unschedule(): void {
 		wp_clear_scheduled_hook( self::HOOK );
+		wp_clear_scheduled_hook( self::HOOK_NOW );
 	}
 
 	/**
-	 * The scheduled visit: every active site. A wrapper, because WordPress
-	 * hands a hooked function an empty string it would take for its first
-	 * argument.
+	 * The recurring job: every active site. A parameter that may be an empty
+	 * string, because WordPress hands a hooked function one when an action has
+	 * no arguments.
+	 *
+	 * @param mixed $sites Client sites to visit; the active ones unless an array.
 	 */
-	public static function scheduled(): void {
-		self::run();
+	public static function scheduled( $sites = null ): void {
+		$sites = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
+
+		self::forget_gone( $sites );
+		self::visit_all( $sites, array_keys( $sites ) );
 	}
 
 	/**
-	 * Visits the sites.
+	 * The one-off job after Check now: the sites that were flagged and have not
+	 * been visited since it was pressed. What is left when the time runs out is
+	 * picked up by another one-off job.
 	 *
-	 * What is saved is only what this run visited, laid over what is kept at
-	 * the end, and a result never replaces a newer one. A scheduled round and
-	 * a Check now that overlap therefore cannot undo each other.
-	 *
-	 * @param array<int, array<string, mixed>>|null $sites Client sites to visit; the active ones when null.
-	 * @param array<int, string>|null               $only  Visit only these sites, by id; every one when null.
+	 * @param mixed $sites Client sites; the active ones unless an array.
 	 */
-	public static function run( ?array $sites = null, ?array $only = null ): void {
-		$sites   = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
+	public static function asked( $sites = null ): void {
+		$sites = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
+
+		self::forget_gone( $sites );
+
+		$pending = self::pending( $sites );
+
+		if ( self::visit_all( $sites, $pending ) < count( $pending ) ) {
+			self::run_soon();
+		}
+	}
+
+	/**
+	 * Asks for the flagged sites to be looked at again now, rather than at the
+	 * next round. Nothing is visited here: the request leaves a note and sets
+	 * the one-off job going, so a slow site never holds a request up.
+	 *
+	 * @param array<int, array<string, mixed>>|null $sites Client sites; the active ones when null.
+	 */
+	public static function ask( ?array $sites = null ): void {
+		$sites = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
+
+		// One is already on its way.
+		if ( self::waiting( $sites ) ) {
+			return;
+		}
+
+		$asked = bwx_forge_now();
+
+		// Nothing is flagged, so nothing to look at again.
+		if ( array() === self::pending( $sites, $asked ) ) {
+			return;
+		}
+
+		update_option( self::ASKED, $asked, false );
+		self::run_soon();
+	}
+
+	/**
+	 * Whether a Check now has been asked for and the sites it is for have not
+	 * all been seen again.
+	 *
+	 * @param array<int, array<string, mixed>>|null $sites Client sites; the active ones when null.
+	 */
+	public static function checking( ?array $sites = null ): bool {
+		return self::waiting( self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) ) );
+	}
+
+	/**
+	 * Whether a Check now is still to be done, for sites that have an address.
+	 *
+	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
+	 */
+	private static function waiting( array $sites ): bool {
+		$asked = (int) get_option( self::ASKED, 0 );
+
+		return $asked > 0 && bwx_forge_now() - $asked <= self::WAIT && array() !== self::pending( $sites );
+	}
+
+	/**
+	 * Sets the one-off job going.
+	 */
+	private static function run_soon(): void {
+		wp_schedule_single_event( time(), self::HOOK_NOW );
+		spawn_cron();
+	}
+
+	/**
+	 * The flagged sites not visited since Check now was pressed.
+	 *
+	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
+	 * @param int|null                            $asked When it was pressed; what is kept when null.
+	 * @return array<int, string>
+	 */
+	private static function pending( array $sites, ?int $asked = null ): array {
+		$asked   = $asked ?? (int) get_option( self::ASKED, 0 );
+		$pending = array();
+
+		foreach ( self::stored() as $id => $seen ) {
+			if ( isset( $sites[ $id ] ) && (string) $sites[ $id ]['url'] === (string) $seen['url'] && ! $seen['loads'] && (int) $seen['checked_at'] < $asked ) {
+				$pending[] = (string) $id;
+			}
+		}
+
+		return $pending;
+	}
+
+	/**
+	 * Visits sites one after another, the ones visited longest ago first, until
+	 * the time is up, saving each answer as it comes. Only the two jobs call
+	 * this, so nothing else is saving at the same time.
+	 *
+	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
+	 * @param array<int, string>                  $ids   Which to visit.
+	 * @return int How many were visited.
+	 */
+	private static function visit_all( array $sites, array $ids ): int {
 		$started = time();
-		$before  = self::stored();
-		$order   = array_keys( null === $only ? $sites : array_intersect_key( $sites, array_flip( $only ) ) );
-		$visited = array();
+		$count   = 0;
+		$stored  = self::stored();
 
-		// Visited longest ago first, never-visited ones before any.
+		// Never-visited sites before any.
 		usort(
-			$order,
-			static function ( string $a, string $b ) use ( $before ): int {
-				return (int) ( $before[ $a ]['checked_at'] ?? 0 ) <=> (int) ( $before[ $b ]['checked_at'] ?? 0 );
+			$ids,
+			static function ( string $a, string $b ) use ( $stored ): int {
+				return (int) ( $stored[ $a ]['checked_at'] ?? 0 ) <=> (int) ( $stored[ $b ]['checked_at'] ?? 0 );
 			}
 		);
 
-		foreach ( $order as $id ) {
-			$was = $before[ $id ] ?? null;
+		foreach ( $ids as $id ) {
+			if ( time() - $started > self::BUDGET ) {
+				break;
+			}
+
+			$was = $stored[ $id ] ?? null;
 
 			// A result for an address the site no longer has says nothing about it.
 			if ( null !== $was && (string) $was['url'] !== (string) $sites[ $id ]['url'] ) {
 				$was = null;
 			}
 
-			if ( time() - $started > self::BUDGET ) {
-				break;
-			}
+			$stored[ $id ] = self::visit( $sites[ $id ], $was );
 
-			$visited[ $id ] = self::visit( $sites[ $id ], $was );
+			update_option( self::OPTION, $stored, false );
+			++$count;
 		}
 
-		self::locked(
-			static function () use ( $visited, $sites ): void {
-				// Read again, past any copy this request is holding: another run
-				// may have saved while this one was visiting.
-				wp_cache_delete( self::OPTION, 'options' );
-
-				// What is no longer a site with an address is forgotten.
-				$latest = array_intersect_key( self::stored(), $sites );
-
-				foreach ( $visited as $id => $result ) {
-					if ( (int) ( $latest[ $id ]['checked_at'] ?? 0 ) <= (int) $result['checked_at'] ) {
-						$latest[ $id ] = $result;
-					}
-				}
-
-				update_option( self::OPTION, $latest, false );
-			}
-		);
+		return $count;
 	}
 
 	/**
-	 * Runs something with the save lock held, so the read, the merge and the
-	 * write of two runs cannot interleave. A lock is only trusted for thirty
-	 * seconds, so a run that died cannot hold up the others for good; a run
-	 * that still has no lock after that saves nothing.
+	 * Forgets what is no longer a site with an address.
 	 *
-	 * @param callable $work What to do.
+	 * @param array<string, array<string, mixed>> $sites Client sites with an address, by id.
 	 */
-	private static function locked( callable $work ): void {
-		$held  = false;
-		$began = time();
+	private static function forget_gone( array $sites ): void {
+		$stored = self::stored();
+		$kept   = array_intersect_key( $stored, $sites );
 
-		while ( ! $held && time() - $began <= 35 ) {
-			$held = add_option( self::LOCK, (string) time(), '', false );
-
-			if ( ! $held ) {
-				wp_cache_delete( self::LOCK, 'options' );
-
-				if ( time() - (int) get_option( self::LOCK, 0 ) > 30 ) {
-					delete_option( self::LOCK );
-				} else {
-					usleep( 200000 );
-				}
-			}
-		}
-
-		// Not saving beats writing over another run's results: the next round
-		// visits these sites again.
-		if ( ! $held ) {
-			return;
-		}
-
-		try {
-			$work();
-		} finally {
-			delete_option( self::LOCK );
-		}
-	}
-
-	/**
-	 * Looks again at some sites, for Check now: the screen names them, a few
-	 * at a time, so no request waits on more than a few slow sites. Only
-	 * sites that are active and have an address are visited.
-	 *
-	 * @param array<int, string>                    $ids   The sites' ids; only the first few are looked at.
-	 * @param array<int, array<string, mixed>>|null $sites Client sites; the active ones when null.
-	 */
-	public static function retry( array $ids, ?array $sites = null ): void {
-		$ids = array_slice( array_values( array_unique( array_map( 'strval', $ids ) ) ), 0, self::RETRY_BATCH );
-
-		if ( array() !== $ids ) {
-			self::run( $sites, $ids );
+		if ( count( $kept ) !== count( $stored ) ) {
+			update_option( self::OPTION, $kept, false );
 		}
 	}
 
