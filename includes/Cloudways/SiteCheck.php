@@ -10,6 +10,8 @@ declare( strict_types = 1 );
 namespace Blueworx\Forge\Cloudways;
 
 use Blueworx\Forge\Tenancy\ClientSites;
+use Throwable;
+use WP_Error;
 
 /**
  * #629. A server can be running while the site on it is not: a crashed PHP
@@ -177,16 +179,17 @@ final class SiteCheck {
 
 	/**
 	 * Runs something with the save lock held, so the read, the merge and the
-	 * write of two runs cannot interleave. A lock is only waited for a few
-	 * seconds and only trusted for thirty, so a run that died cannot hold up
-	 * the others for good.
+	 * write of two runs cannot interleave. A lock is only trusted for thirty
+	 * seconds, so a run that died cannot hold up the others for good; a run
+	 * that still has no lock after that saves nothing.
 	 *
 	 * @param callable $work What to do.
 	 */
 	private static function locked( callable $work ): void {
-		$held = false;
+		$held  = false;
+		$began = time();
 
-		for ( $try = 0; $try < 25 && ! $held; $try++ ) {
+		while ( ! $held && time() - $began <= 35 ) {
 			$held = add_option( self::LOCK, (string) time(), '', false );
 
 			if ( ! $held ) {
@@ -200,12 +203,16 @@ final class SiteCheck {
 			}
 		}
 
+		// Not saving beats writing over another run's results: the next round
+		// visits these sites again.
+		if ( ! $held ) {
+			return;
+		}
+
 		try {
 			$work();
 		} finally {
-			if ( $held ) {
-				delete_option( self::LOCK );
-			}
+			delete_option( self::LOCK );
 		}
 	}
 

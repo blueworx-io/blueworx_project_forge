@@ -87,6 +87,9 @@ function SitesNotLoading( { sites }: { sites: SiteCheck[] } ) {
  */
 let checking: Promise< void > | null = null;
 
+/** What the last Check now could not do, for a screen opened before it ended. */
+let checkFailed = '';
+
 /**
  * #621. Every server on the studio's Cloudways account and what it is doing,
  * with the applications on each matched to their client. Cloudways is asked
@@ -105,7 +108,15 @@ export function ServersScreen() {
   function read() {
     return ( checking ?? Promise.resolve() )
       .then( () => api< Servers >( '/servers', { cache: 'fresh' } ) )
-      .then( ( next ) => mounted.current && setStatus( next ) )
+      .then( ( next ) => {
+        if ( ! mounted.current ) return;
+
+        setStatus( next );
+
+        // A Check now that ended while no screen was here to say so.
+        if ( '' !== checkFailed ) setNotice( checkFailed );
+        checkFailed = '';
+      } )
       .catch( ( error ) => mounted.current && setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => mounted.current && setBusy( false ) );
   }
@@ -119,6 +130,7 @@ export function ServersScreen() {
   function check() {
     setBusy( true );
     setNotice( '' );
+    checkFailed = '';
 
     const work = ( async () => {
       let failed = '';
@@ -143,6 +155,8 @@ export function ServersScreen() {
         if ( mounted.current ) {
           if ( '' !== failed ) setNotice( failed );
           setBusy( false );
+        } else {
+          checkFailed = failed;
         }
       }
     } )();
@@ -154,6 +168,8 @@ export function ServersScreen() {
 
   // Opening the page is a check (busy starts true), unless one was made a few minutes ago.
   useEffect( () => {
+    // Set again: in development React runs the cleanup once as the screen opens.
+    mounted.current = true;
     void read();
 
     return () => {
