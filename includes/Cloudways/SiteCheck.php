@@ -76,16 +76,17 @@ final class SiteCheck {
 	/**
 	 * How many redirects a visit follows.
 	 */
-	private const REDIRECTS = 2;
+	private const REDIRECTS = 3;
 
 	/**
 	 * How long one job keeps starting visits, in seconds. WordPress holds its
 	 * cron lock for sixty seconds, so a job has to be over inside that: this,
 	 * plus the longest one visit can take (the timeout for the address and for
-	 * each redirect), stays under it. What a job leaves is picked up straight
-	 * away by another one-off job, so a round still gets round every site.
+	 * each of its redirects, forty seconds), stays under it. What a job leaves
+	 * is picked up by another one-off job, which WordPress runs at the next
+	 * cron trigger, so a round still gets round every site.
 	 */
-	private const BUDGET = 25;
+	private const BUDGET = 15;
 
 	/**
 	 * How long a Check now is waited for, in seconds. After that it is taken as
@@ -168,8 +169,10 @@ final class SiteCheck {
 
 		$visited = self::visit_all( $sites, self::pending( $sites ) );
 
-		if ( $visited > 0 && array() !== self::pending( $sites ) ) {
-			self::schedule_now();
+		if ( $visited > 0 && array() !== self::pending( $sites ) && ! self::schedule_now() ) {
+			// Not set going: the sites are left for the next round, and a Check now
+			// that was waiting on them is not waited for, so it can be pressed again.
+			delete_option( self::ASKED );
 		}
 	}
 
@@ -329,21 +332,28 @@ final class SiteCheck {
 				break;
 			}
 
-			$was = $stored[ $id ] ?? null;
+			$was = self::stored( true )[ $id ] ?? null;
 
 			// A result for an address the site no longer has says nothing about it.
 			if ( null !== $was && (string) $was['url'] !== (string) $sites[ $id ]['url'] ) {
 				$was = null;
 			}
 
-			$result        = self::visit( $sites[ $id ], $was );
+			$result = self::visit( $sites[ $id ], $was );
+
+			// Read again before saving, so a result saved meanwhile by anything else
+			// that got in (a job that outlived WordPress's cron lock) is never
+			// written over: this sets this one site's result and nothing more.
+			wp_cache_delete( self::COUNT, 'options' );
+
 			$result['seq'] = (int) get_option( self::COUNT, 0 ) + 1;
 
 			update_option( self::COUNT, $result['seq'], false );
 
-			$stored[ $id ] = $result;
+			$latest        = self::stored( true );
+			$latest[ $id ] = $result;
 
-			update_option( self::OPTION, $stored, false );
+			update_option( self::OPTION, $latest, false );
 			++$count;
 		}
 
@@ -494,9 +504,14 @@ final class SiteCheck {
 	/**
 	 * What is kept.
 	 *
+	 * @param bool $fresh Read it again, past any copy this request is holding.
 	 * @return array<string, array<string, mixed>>
 	 */
-	private static function stored(): array {
+	private static function stored( bool $fresh = false ): array {
+		if ( $fresh ) {
+			wp_cache_delete( self::OPTION, 'options' );
+		}
+
 		$stored = get_option( self::OPTION, array() );
 
 		return is_array( $stored ) ? $stored : array();

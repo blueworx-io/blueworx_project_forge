@@ -292,6 +292,31 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		$this->assertCount( 1, $GLOBALS['bwx_forge_test_single_events'] );
 	}
 
+	public function test_a_site_is_followed_through_three_redirects(): void {
+		$this->site_says( 200 );
+		SiteCheck::scheduled( $this->sites );
+
+		$this->assertSame( 3, $GLOBALS['bwx_forge_test_http_requests'][0]['args']['redirection'] );
+	}
+
+	public function test_a_follow_up_that_cannot_be_set_going_does_not_leave_check_now_waiting(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+
+		$calls = 0;
+		$GLOBALS['bwx_forge_test_filters']['bwx_forge_site_check_budget'] = static function ( $budget ) use ( &$calls ) {
+			return 0 === $calls++ ? $budget : -1;
+		};
+		$GLOBALS['bwx_forge_test_single_events']  = array();
+		$GLOBALS['bwx_forge_test_schedule_fails'] = true;
+
+		$this->site_says( 200 );
+		SiteCheck::asked( $sites );
+
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+		$this->assertFalse( SiteCheck::ask( $sites ) );
+	}
+
 	public function test_the_scheduled_job_saves_each_site_as_it_is_visited_and_forgets_none_it_still_has(): void {
 		$sites = $this->two_flagged_and_one_loading();
 

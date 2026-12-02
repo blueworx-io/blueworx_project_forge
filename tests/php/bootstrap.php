@@ -762,6 +762,18 @@ function wp_next_scheduled( string $hook ) {
 }
 
 /**
+ * Stub. There is no object cache in the unit tests, so nothing to clear (#629).
+ *
+ * @param string $key   Cache key.
+ * @param string $group Cache group.
+ * @return bool
+ */
+function wp_cache_delete( string $key, string $group = '' ): bool {
+	unset( $key, $group );
+	return true;
+}
+
+/**
  * Stub. Counts the nudges to run cron (#629).
  */
 function spawn_cron(): void {
