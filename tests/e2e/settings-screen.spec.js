@@ -236,3 +236,43 @@ test('a new runner key is still there after switching Settings tabs', async ({ b
   await admin.api.del('/runner/key');
   await admin.context.close();
 });
+
+test('a pasted link keeps a new runner key, a quick tab switch keeps its buttons true, and Back leaves Settings', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  await admin.api.del('/runner/key');
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=settings');
+
+  const section = page.getByTestId('bwx-runner-key');
+  await expect(section.getByTestId('bwx-runner-key-status')).toContainText('There is no runner key yet.', { timeout: 60_000 });
+
+  // Switch away and straight back while the key is still being made.
+  await section.getByRole('button', { name: 'Make key' }).click();
+  await page.getByTestId('bwx-settings-tab-updates').click();
+  await page.getByTestId('bwx-settings-tab-connections').click();
+  await expect(page.getByTestId('bwx-runner-key-shown')).toBeVisible({ timeout: 60_000 });
+  const key = await page.getByTestId('bwx-runner-key').getByLabel('Runner key', { exact: true }).inputValue();
+  await expect(page.getByTestId('bwx-runner-key-status')).not.toContainText('There is no runner key yet.');
+  await expect(page.getByTestId('bwx-runner-key-make')).toHaveCount(0);
+
+  // Another Settings link pasted in does not throw the key away.
+  await page.evaluate(() => { window.location.hash = '#screen=settings&tab=updates'; });
+  await expect(page.getByTestId('bwx-settings-tab-updates')).toHaveAttribute('aria-selected', 'true');
+  await page.evaluate(() => { window.location.hash = '#screen=settings&tab=connections'; });
+  await expect(page.getByTestId('bwx-settings-tab-connections')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('bwx-runner-key').getByLabel('Runner key', { exact: true })).toHaveValue(key);
+
+  await admin.api.del('/runner/key');
+
+  // A link opened from the board, then Back: the board again.
+  await page.goto('about:blank');
+  await page.goto('/blueworx-forge/');
+  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => { window.location.hash = '#screen=settings&tab=google'; });
+  await expect(page.getByTestId('bwx-settings')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('bwx-settings')).toHaveCount(0);
+  await expect(page.getByTestId('bwx-screen-work')).toBeVisible();
+
+  await admin.context.close();
+});

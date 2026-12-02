@@ -338,12 +338,19 @@ export function App() {
   // #655. Which Settings tab a link asked for. `n` counts the links, so a new
   // one opens afresh even when it names the tab already open.
   const [ settingsLink, setSettingsLink ] = useState( { tab: landing.tab, rules: landing.rules, n: 0 } );
+  const screenNow = useRef< ScreenName >( 'work' );
+  // Where a pasted Settings link came from, so Back can return there.
+  const cameFrom = useRef< ScreenName | null >( null );
   const setScreen = ( next: ScreenName ) => {
     recheckOnNextRead();
+    cameFrom.current = null;
     showScreen( next );
     // Settings opened again from the menu starts on its first tab, not on an old link's.
     if ( 'settings' !== next ) setSettingsLink( ( link ) => ( '' === link.tab && '' === link.rules ? link : { ...link, tab: '', rules: '' } ) );
   };
+  useEffect( () => {
+    screenNow.current = screen;
+  }, [ screen ] );
   const [ view, setView ] = useState< ViewName >( 'board' );
   // #561. Which client the profile screen shows.
   const [ clientId, setClientId ] = useState( landing.client );
@@ -411,8 +418,23 @@ export function App() {
     const onHash = () => {
       const hash = window.location.hash;
 
-      if ( ! admin || ! /(?:^|[#&])screen=settings(?:&|$)/.test( hash ) ) {
+      if ( ! /(?:^|[#&])screen=settings(?:&|$)/.test( hash ) ) {
+        // Back from a pasted link: the address no longer names Settings, so leave it.
+        if ( 'settings' === screenNow.current && null !== cameFrom.current ) {
+          recheckOnNextRead();
+          showScreen( cameFrom.current );
+          cameFrom.current = null;
+        }
+
         return;
+      }
+
+      if ( ! admin ) {
+        return;
+      }
+
+      if ( 'settings' !== screenNow.current ) {
+        cameFrom.current = screenNow.current;
       }
 
       recheckOnNextRead();
@@ -670,7 +692,7 @@ export function App() {
         { 'subscriptions' === screen && <SubscriptionsScreen key={ generation } /> }
         { 'availability' === screen && <AvailabilityScreen key={ generation } person={ landing.person } /> }
         { 'packages' === screen && <PackagesScreen key={ generation } /> }
-        { 'settings' === screen && <SettingsScreen key={ `${ generation }-${ settingsLink.n }` } section={ settingsLink.rules } tab={ settingsLink.tab } onOpenServers={ () => go( 'servers' ) } /> }
+        { 'settings' === screen && <SettingsScreen key={ generation } section={ settingsLink.rules } tab={ settingsLink.tab } link={ settingsLink.n } onOpenServers={ () => go( 'servers' ) } /> }
         { 'servers' === screen && <ServersScreen key={ generation } /> }
         { 'people' === screen && <PeopleScreen key={ generation } person={ landing.person } /> }
         { 'clients' === screen && <ClientsScreen key={ generation } onOpen={ ( id ) => go( 'client', undefined, id ) } /> }

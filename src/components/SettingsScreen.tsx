@@ -213,19 +213,27 @@ interface RunnerKeyStatus {
  * sends it instead of a login, and it reaches only the cards the Agent is
  * doing. Shown once when it is made, kept only in memory,
  * and never read back from Forge, which keeps a hash of it and nothing else.
- * It lives in the Settings screen's state, not this section's, so switching
- * tabs while it is being made does not lose it.
+ * Its state is held by the Settings screen, not by the section, so switching
+ * tabs, even while the key is being made, loses neither the key nor the
+ * buttons' state. It is read from Forge once, the first time it is wanted.
  */
-function RunnerKeySection( { shown, onShown }: { shown: string; onShown: ( key: string ) => void } ) {
+function useRunnerKey( wanted: boolean ) {
   const [ status, setStatus ] = useState< RunnerKeyStatus | null >( null );
+  const [ shown, setShown ] = useState( '' );
   const [ busy, setBusy ] = useState( false );
   const [ notice, setNotice ] = useState( '' );
+  const asked = useRef( false );
 
   useEffect( () => {
+    if ( ! wanted || asked.current ) {
+      return;
+    }
+
+    asked.current = true;
     void api< RunnerKeyStatus >( '/runner/key', { cache: 'fresh' } )
       .then( setStatus )
       .catch( ( error ) => setNotice( messageFor( error, 'The runner key could not be read.' ) ) );
-  }, [] );
+  }, [ wanted ] );
 
   async function change( method: 'POST' | 'PATCH' | 'DELETE', body?: unknown, ask?: string ) {
     if ( ask && ! window.confirm( ask ) ) {
@@ -238,7 +246,7 @@ function RunnerKeySection( { shown, onShown }: { shown: string; onShown: ( key: 
     try {
       const answer = await api< RunnerKeyStatus >( '/runner/key', { method, body } );
 
-      onShown( answer.key ?? '' );
+      setShown( answer.key ?? '' );
       setStatus( { ...answer, key: undefined } );
     } catch ( error ) {
       setNotice( messageFor( error, 'That could not be done.' ) );
@@ -247,6 +255,11 @@ function RunnerKeySection( { shown, onShown }: { shown: string; onShown: ( key: 
     }
   }
 
+  return { status, shown, busy, notice, change };
+}
+
+function RunnerKeySection( { runner }: { runner: ReturnType< typeof useRunnerKey > } ) {
+  const { status, shown, busy, notice, change } = runner;
   const exists = status?.exists ?? false;
   const used = status && 0 < status.last_used_at ? `Last used ${ whenOf( status.last_used_at ) }.` : 'Not used yet.';
 
@@ -424,19 +437,43 @@ function inAddress( name: string ): string {
  * A link with only a rules topic (`&rules=capacity`, #528) opens that topic
  * on the How Forge behaves tab.
  */
-export function SettingsScreen( { section = '', tab = '', onOpenServers }: { section?: string; tab?: string; onOpenServers?: () => void } ) {
+export function SettingsScreen( { section = '', tab = '', link = 0, onOpenServers }: { section?: string; tab?: string; link?: number; onOpenServers?: () => void } ) {
   const admin = forgeData()?.canManage ?? false;
   const tabsShown = SECTIONS.filter( ( one ) => admin || ! one.admin );
+  /** The tab and rules topic a link asks for, or the first tab and topic when it asks for none that exist. */
+  const startOf = ( wantedTab: string, wantedRule: string ) => {
+    const named = '' !== wantedTab ? wantedTab : '' !== wantedRule ? 'rules' : '';
+
+    return {
+      tab: tabsShown.some( ( one ) => one.id === named ) ? named : tabsShown[ 0 ].id,
+      rule: RULES.some( ( one ) => one.id === wantedRule ) ? wantedRule : RULES[ 0 ].id,
+    };
+  };
   // The address first: Refresh opens this screen again, and the address holds
   // the tab the person is on. A first visit has none, and uses the link's.
   const opened = /(?:^|[#&])screen=settings(?:&|$)/.test( window.location.hash );
   const startTab = opened ? inAddress( 'tab' ) : tab;
   const startRule = opened && '' !== inAddress( 'rules' ) ? inAddress( 'rules' ) : section;
-  const wanted = '' !== startTab ? startTab : '' !== startRule ? 'rules' : '';
-  const [ active, setActive ] = useState( tabsShown.some( ( one ) => one.id === wanted ) ? wanted : tabsShown[ 0 ].id );
-  const [ rule, setRule ] = useState( RULES.some( ( one ) => one.id === startRule ) ? startRule : RULES[ 0 ].id );
+  const [ active, setActive ] = useState( () => startOf( startTab, startRule ).tab );
+  const [ rule, setRule ] = useState( () => startOf( startTab, startRule ).rule );
   // The runner key, shown once, is kept here so it survives a switch of tab.
-  const [ runnerKey, setRunnerKey ] = useState( '' );
+  const runner = useRunnerKey( admin && 'connections' === active );
+
+  // A link opened while Settings is showing moves it to that tab without
+  // starting the screen over, so a key that is being made is not lost.
+  const lastLink = useRef( link );
+  useEffect( () => {
+    if ( lastLink.current === link ) {
+      return;
+    }
+
+    lastLink.current = link;
+    const next = startOf( tab, section );
+
+    setActive( next.tab );
+    setRule( next.rule );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ link, tab, section ] );
   const tabRefs = useRef< Map< string, HTMLButtonElement > >( new Map() );
 
   // Keep the tab, and for the rules the topic, in the address.
@@ -504,7 +541,7 @@ export function SettingsScreen( { section = '', tab = '', onOpenServers }: { sec
         { 'connections' === active && (
           <>
             <ConnectionsPanel onOpenServers={ onOpenServers } />
-            <RunnerKeySection shown={ runnerKey } onShown={ setRunnerKey } />
+            <RunnerKeySection runner={ runner } />
           </>
         ) }
         { 'updates' === active && <Updates /> }
