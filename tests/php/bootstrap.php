@@ -730,6 +730,25 @@ function wp_remote_request( string $url, array $args = array() ) {
 }
 
 /**
+ * Stub. Adds an option only if there is none, as WordPress does (#629).
+ *
+ * @param string $option Option name.
+ * @param mixed  $value  Value.
+ * @return bool
+ */
+function add_option( string $option, $value = '', string $deprecated = '', $autoload = 'yes' ): bool {
+	unset( $deprecated, $autoload );
+
+	if ( isset( $GLOBALS['bwx_forge_test_options'][ $option ] ) ) {
+		return false;
+	}
+
+	$GLOBALS['bwx_forge_test_options'][ $option ] = $value;
+
+	return true;
+}
+
+/**
  * Stub. There is no object cache in the unit tests, so nothing to clear (#629).
  *
  * @param string $key   Cache key.

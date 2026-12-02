@@ -129,10 +129,10 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		$this->assertSame( 1001800, $back['since'] );
 	}
 
-	public function test_check_now_lines_up_flagged_sites_and_looks_again_a_batch_at_a_time(): void {
+	public function test_a_retry_looks_at_one_named_site_and_only_a_site_that_has_an_address(): void {
 		$sites = array();
 
-		for ( $i = 1; $i <= 5; $i++ ) {
+		for ( $i = 1; $i <= 3; $i++ ) {
 			$sites[] = array(
 				'id'   => 'cst_' . $i,
 				'name' => 'Site ' . $i,
@@ -142,35 +142,32 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		}
 
 		SiteCheck::run( $sites );
-		$this->assertSame( 5, SiteCheck::queue_retry( $sites ) );
-		$this->assertSame( 5, SiteCheck::pending() );
 		$GLOBALS['bwx_forge_test_http_requests'] = array();
 
-		// Every batch is a few sites, and none is asked for twice.
 		$this->site_says( 200 );
 		$this->site_says( 200 );
-		$this->assertSame( 3, SiteCheck::retry_next( $sites ) );
-		$this->assertCount( 2, $GLOBALS['bwx_forge_test_http_requests'] );
+		SiteCheck::retry( array( 'cst_2', 'cst_3', 'nobody' ), $sites );
 
-		$this->site_says( 200 );
-		$this->site_says( 200 );
-		$this->assertSame( 1, SiteCheck::retry_next( $sites ) );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertSame( 'https://site2.test/', $GLOBALS['bwx_forge_test_http_requests'][0]['url'] );
 
-		$this->site_says( 500 );
-		$this->assertSame( 0, SiteCheck::retry_next( $sites ) );
-		$this->assertCount( 5, $GLOBALS['bwx_forge_test_http_requests'] );
-		$this->assertSame( 0, SiteCheck::pending() );
-		$this->assertCount( 1, array_filter( SiteCheck::report( $sites ), static fn ( array $site ): bool => ! $site['loads'] ) );
+		$loads = array_column( SiteCheck::report( $sites ), 'loads', 'client_site_id' );
+		$this->assertTrue( $loads['cst_2'] );
+		$this->assertFalse( $loads['cst_1'] );
+		$this->assertFalse( $loads['cst_3'] );
+
+		SiteCheck::retry( array( 'nobody' ), $sites );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_http_requests'] );
 	}
 
-	public function test_check_now_with_nothing_flagged_visits_nothing(): void {
-		$this->site_says( 200 );
-		SiteCheck::run( $this->sites );
-		$GLOBALS['bwx_forge_test_http_requests'] = array();
+	public function test_a_lock_left_by_a_run_that_died_does_not_stop_results_being_saved(): void {
+		$GLOBALS['bwx_forge_test_options']['bwx_forge_site_checks_lock'] = (string) ( time() - 600 );
+		$this->site_says( 500 );
 
-		$this->assertSame( 0, SiteCheck::queue_retry( $this->sites ) );
-		$this->assertSame( 0, SiteCheck::retry_next( $this->sites ) );
-		$this->assertCount( 0, $GLOBALS['bwx_forge_test_http_requests'] );
+		SiteCheck::run( $this->sites );
+
+		$this->assertFalse( SiteCheck::report( $this->sites )[0]['loads'] );
+		$this->assertArrayNotHasKey( 'bwx_forge_site_checks_lock', $GLOBALS['bwx_forge_test_options'] );
 	}
 
 	public function test_a_site_that_is_gone_is_forgotten(): void {
@@ -191,8 +188,6 @@ final class CloudwaysSiteCheckTest extends TestCase {
 
 		$this->assertSame( array(), SiteCheck::report( $moved ) );
 
-		// And it is not lined up for another look as though it were the new address's.
-		$this->assertSame( 0, SiteCheck::queue_retry( $moved ) );
 	}
 
 	public function test_a_run_does_not_undo_a_newer_result_for_a_site_it_visited_earlier(): void {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, messageFor } from '../api';
 import { Button, Panel, Tag } from '../kit';
 import type { Tone } from '../kit';
@@ -34,7 +34,6 @@ interface SiteCheck {
 interface Servers {
   connected: boolean;
   sites: SiteCheck[];
-  sites_pending?: number;
   checked_at: number;
   error: string;
   servers: Server[];
@@ -82,6 +81,13 @@ function SitesNotLoading( { sites }: { sites: SiteCheck[] } ) {
 }
 
 /**
+ * #629. The Check now in progress, if any. Kept outside the screen so that a
+ * screen opened while it runs (the app's refresh replaces this one) waits for
+ * it to finish before it reads, rather than showing what it was about to change.
+ */
+let checking: Promise< void > | null = null;
+
+/**
  * #621. Every server on the studio's Cloudways account and what it is doing,
  * with the applications on each matched to their client. Cloudways is asked
  * when this page opens (unless it was asked a few minutes ago) and when Check
@@ -93,44 +99,66 @@ export function ServersScreen() {
   const [ busy, setBusy ] = useState( true );
   const [ notice, setNotice ] = useState( '' );
 
+  const mounted = useRef( true );
+
   /** Reads the servers, as they were last seen. Busy is set by whoever starts it. */
   function read() {
-    return api< Servers >( '/servers', { cache: 'fresh' } )
-      .then( setStatus )
-      .catch( ( error ) => setNotice( messageFor( error, 'The servers could not be read.' ) ) )
-      .finally( () => setBusy( false ) );
+    return ( checking ?? Promise.resolve() )
+      .then( () => api< Servers >( '/servers', { cache: 'fresh' } ) )
+      .then( ( next ) => mounted.current && setStatus( next ) )
+      .catch( ( error ) => mounted.current && setNotice( messageFor( error, 'The servers could not be read.' ) ) )
+      .finally( () => mounted.current && setBusy( false ) );
   }
 
   /**
-   * Check now asks Cloudways, then looks again at the sites that were not
-   * loading, a couple at a time (#629): each answer carries what the last batch
-   * found, and the next is asked for while any are waiting.
+   * Check now asks Cloudways, then looks again at every site that was not
+   * loading, one request each (#629), so no request waits on more than a slow
+   * site or two. Each answer carries what the last one found. A site that
+   * cannot be looked at is said so at the end and the rest go on.
    */
   function check() {
     setBusy( true );
     setNotice( '' );
 
-    void ( async () => {
-      try {
-        let next = await api< Servers >( '/servers?check=now', { cache: 'fresh' } );
-        setStatus( next );
+    const work = ( async () => {
+      let failed = '';
 
-        // The bound is a guard: a batch always takes sites off the queue.
-        for ( let batches = 0; 0 < ( next.sites_pending ?? 0 ) && batches < 100; batches++ ) {
-          next = await api< Servers >( '/servers?retry=1', { cache: 'fresh' } );
-          setStatus( next );
+      try {
+        const first = await api< Servers >( '/servers?check=now', { cache: 'fresh' } );
+
+        if ( mounted.current ) setStatus( first );
+
+        for ( const site of ( first.sites ?? [] ).filter( ( seen ) => ! seen.loads ) ) {
+          try {
+            const next = await api< Servers >( `/servers?retry=${ encodeURIComponent( site.client_site_id ) }`, { cache: 'fresh' } );
+
+            if ( mounted.current ) setStatus( next );
+          } catch ( error ) {
+            failed = messageFor( error, 'The servers could not be read.' );
+          }
         }
       } catch ( error ) {
-        setNotice( messageFor( error, 'The servers could not be read.' ) );
+        failed = messageFor( error, 'The servers could not be read.' );
       } finally {
-        setBusy( false );
+        if ( mounted.current ) {
+          if ( '' !== failed ) setNotice( failed );
+          setBusy( false );
+        }
       }
     } )();
+
+    checking = work.finally( () => {
+      checking = null;
+    } );
   }
 
   // Opening the page is a check (busy starts true), unless one was made a few minutes ago.
   useEffect( () => {
     void read();
+
+    return () => {
+      mounted.current = false;
+    };
   }, [] );
 
   if ( null === status && busy ) {

@@ -277,23 +277,20 @@ final class ConnectionsController {
 	public static function servers( WP_REST_Request $request ) {
 		$now = 'now' === (string) $request->get_param( 'check' );
 
-		// #629. Check now lines up the sites that were not loading; the screen
-		// then asks for them to be looked at again a couple at a time
-		// (`retry`), so no request waits on more than a few slow sites.
-		if ( $now ) {
-			SiteCheck::queue_retry();
-		}
+		// #629. Check now asks Cloudways; the screen then names the sites that
+		// were not loading, one request each (`retry`), so no request waits on
+		// more than a slow site or two.
+		$retry = sanitize_text_field( (string) $request->get_param( 'retry' ) );
 
-		if ( '' !== (string) $request->get_param( 'retry' ) ) {
-			SiteCheck::retry_next();
+		if ( '' !== $retry ) {
+			SiteCheck::retry( explode( ',', $retry ) );
 
 			return rest_ensure_response(
 				array_merge(
 					array(
-						'ok'            => true,
-						'connected'     => CloudwaysSettings::connected(),
-						'sites'         => SiteCheck::report(),
-						'sites_pending' => SiteCheck::pending(),
+						'ok'        => true,
+						'connected' => CloudwaysSettings::connected(),
+						'sites'     => SiteCheck::report(),
 					),
 					Status::last()
 				)
@@ -303,13 +300,12 @@ final class ConnectionsController {
 		if ( ! CloudwaysSettings::connected() ) {
 			return rest_ensure_response(
 				array(
-					'ok'            => true,
-					'connected'     => false,
-					'checked_at'    => 0,
-					'error'         => '',
-					'servers'       => array(),
-					'sites'         => SiteCheck::report(),
-					'sites_pending' => SiteCheck::pending(),
+					'ok'         => true,
+					'connected'  => false,
+					'checked_at' => 0,
+					'error'      => '',
+					'servers'    => array(),
+					'sites'      => SiteCheck::report(),
 				)
 			);
 		}
@@ -319,10 +315,9 @@ final class ConnectionsController {
 		return rest_ensure_response(
 			array_merge(
 				array(
-					'ok'            => true,
-					'connected'     => true,
-					'sites'         => SiteCheck::report(),
-					'sites_pending' => SiteCheck::pending(),
+					'ok'        => true,
+					'connected' => true,
+					'sites'     => SiteCheck::report(),
 				),
 				$status
 			)
