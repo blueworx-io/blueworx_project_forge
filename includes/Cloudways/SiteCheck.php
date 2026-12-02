@@ -175,7 +175,7 @@ final class SiteCheck {
 			// pressed again.
 			$asked = get_option( self::ASKED, array() );
 
-			if ( is_array( $asked ) && array() !== $asked ) {
+			if ( is_array( $asked ) && isset( $asked['count'] ) && array() !== self::flagged( $sites, (int) $asked['count'] ) ) {
 				update_option( self::ASKED, array_merge( $asked, array( 'failed' => true ) ), false );
 			}
 		}

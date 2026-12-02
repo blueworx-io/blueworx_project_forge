@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, messageFor } from '../api';
+import { api, forgetOne, messageFor } from '../api';
 import { Button, Panel, Tag } from '../kit';
 import type { Tone } from '../kit';
 import { Screen } from './States';
@@ -90,13 +90,11 @@ const WAIT_FOR = 180000;
 
 /** #629. How long one read may take before the button is free again, in milliseconds. */
 const READ_FOR = 30000;
-let requests = 0;
+/** The app shares one request per path, so a retry would be handed a stalled one: forget it first, and ask afresh. */
+function fresh< T >( path: string ): Promise< T > {
+  forgetOne( path );
 
-/** Every request has a path of its own: the app shares one request per path, so a retry on the same path would be handed a stalled one. */
-function pathFor( path: string ): string {
-  requests += 1;
-
-  return `${ path }${ path.includes( '?' ) ? '&' : '?' }r=${ requests }`;
+  return api< T >( path, { cache: 'fresh' } );
 }
 
 const TOO_SLOW = 'The servers are taking too long to answer. Press Check now to try again.';
@@ -144,6 +142,7 @@ export function ServersScreen() {
 
   // Numbers the reads, so an answer that comes back late, after a newer read began, is dropped.
   const latestRead = useRef( 0 );
+  const settled = useRef( 0 );
 
   /** Reads the servers; `now` is the Check now button. Busy is set by whoever starts it. */
   function read( now: boolean ) {
@@ -158,7 +157,7 @@ export function ServersScreen() {
       setNotice( TOO_SLOW );
     }, READ_FOR );
 
-    return api< Servers >( pathFor( now ? '/servers?check=now' : '/servers' ), { cache: 'fresh' } )
+    return fresh< Servers >( now ? '/servers?check=now' : '/servers' )
       .then( ( next ) => {
         if ( ! current() ) return;
 
@@ -170,6 +169,7 @@ export function ServersScreen() {
       .catch( ( error ) => current() && setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => {
         window.clearTimeout( gone );
+        settled.current += 1;
 
         if ( mounted.current && own === latestRead.current ) setBusy( false );
       } );
@@ -203,10 +203,12 @@ export function ServersScreen() {
 
     const timer = window.setTimeout( () => {
       // Not an answer to keep if a read was started since: that read says more.
+      // Nor one that was overtaken by a read that finished while it was out.
       const started = latestRead.current;
-      const current = () => mounted.current && started === latestRead.current;
+      const done = settled.current;
+      const current = () => mounted.current && started === latestRead.current && done === settled.current;
 
-      api< Servers >( pathFor( '/servers' ), { cache: 'fresh' } )
+      fresh< Servers >( '/servers' )
         .then( ( next ) => current() && setStatus( next ) )
         .catch( ( error ) => current() && setNotice( messageFor( error, 'The servers could not be read.' ) ) );
     }, POLL_EVERY );

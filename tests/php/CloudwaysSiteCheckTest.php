@@ -318,6 +318,27 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		$this->assertFalse( SiteCheck::ask( $sites ) );
 	}
 
+	public function test_a_round_that_cannot_carry_on_is_not_reported_against_a_check_now_that_finished(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+
+		// Check now's two flagged sites are seen again; then a round runs out of time.
+		$this->site_says( 200 );
+		$this->site_says( 200 );
+		SiteCheck::asked( $sites );
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+
+		$calls = 0;
+		$GLOBALS['bwx_forge_test_filters']['bwx_forge_site_check_budget'] = static function ( $budget ) use ( &$calls ) {
+			return 0 === $calls++ ? $budget : -1;
+		};
+		$GLOBALS['bwx_forge_test_schedule_fails'] = true;
+		$this->site_says( 200 );
+		SiteCheck::scheduled( $sites );
+
+		$this->assertFalse( SiteCheck::failed() );
+	}
+
 	public function test_the_scheduled_job_saves_each_site_as_it_is_visited_and_forgets_none_it_still_has(): void {
 		$sites = $this->two_flagged_and_one_loading();
 
