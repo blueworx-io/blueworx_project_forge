@@ -314,6 +314,8 @@ export function App() {
     const site = /(?:^|[#&])site=([A-Za-z0-9_-]+)/.exec( hash )?.[ 1 ] ?? '';
     // #528. A link to one rules topic opens Settings on that tab.
     const rules = /(?:^|[#&])rules=([a-z]+)/.exec( hash )?.[ 1 ] ?? '';
+    // #655. A link to one Settings tab.
+    const tab = /(?:^|[#&])tab=([a-z]+)/.exec( hash )?.[ 1 ] ?? '';
     // #561. A link to one client's profile.
     const client = /(?:^|[#&])client=([A-Za-z0-9_-]+)/.exec( hash )?.[ 1 ] ?? '';
     // #562. A link to one project's page.
@@ -328,7 +330,7 @@ export function App() {
     // A Manager landing on an administrator's screen opens the board instead.
     const allowed = Object.hasOwn( TITLES, screen ) && ( admin || ! ADMIN_ONLY.has( screen ) ) && ( 'client' !== screen || '' !== client ) && ( 'project' !== screen || '' !== project );
 
-    return { item, screen: allowed ? ( screen as ScreenName ) : null, person, site, rules, client, project, google };
+    return { item, screen: allowed ? ( screen as ScreenName ) : null, person, site, rules, tab, client, project, google };
   } );
   const [ screen, showScreen ] = useState< ScreenName >( landing.screen ?? 'work' );
   // Moving screen is asking to see it as it is now (#701): its reads re-check
@@ -640,7 +642,7 @@ export function App() {
         { 'subscriptions' === screen && <SubscriptionsScreen key={ generation } /> }
         { 'availability' === screen && <AvailabilityScreen key={ generation } person={ landing.person } /> }
         { 'packages' === screen && <PackagesScreen key={ generation } /> }
-        { 'settings' === screen && <SettingsScreen key={ generation } section={ landing.rules } onOpenServers={ () => go( 'servers' ) } /> }
+        { 'settings' === screen && <SettingsScreen key={ generation } section={ landing.rules } tab={ landing.tab } onOpenServers={ () => go( 'servers' ) } /> }
         { 'servers' === screen && <ServersScreen key={ generation } /> }
         { 'people' === screen && <PeopleScreen key={ generation } person={ landing.person } /> }
         { 'clients' === screen && <ClientsScreen key={ generation } onOpen={ ( id ) => go( 'client', undefined, id ) } /> }

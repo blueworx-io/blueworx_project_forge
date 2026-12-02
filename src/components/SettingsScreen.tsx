@@ -328,9 +328,7 @@ function RunnerKeySection() {
  * Read-only by design. The rules are written in src/rules.ts, and a change to
  * how Forge behaves changes that file in the same pull request.
  */
-export function SettingsScreen( { section = '', onOpenServers }: { section?: string; onOpenServers?: () => void } ) {
-  const known = RULES.some( ( one ) => one.id === section );
-  const [ active, setActive ] = useState( known ? section : RULES[ 0 ].id );
+function Rules( { active, onActive }: { active: string; onActive: ( id: string ) => void } ) {
   const tabs = useRef< Map< string, HTMLButtonElement > >( new Map() );
 
   const shown = RULES.find( ( one ) => one.id === active ) ?? RULES[ 0 ];
@@ -346,17 +344,12 @@ export function SettingsScreen( { section = '', onOpenServers }: { section?: str
     event.preventDefault();
     const next = RULES[ ( index + step + RULES.length ) % RULES.length ];
 
-    setActive( next.id );
+    onActive( next.id );
     tabs.current.get( next.id )?.focus();
   };
 
   return (
-    <div className="bwx-settings" data-testid="bwx-settings">
-      { forgeData()?.canManage && <ConnectionsPanel onOpenServers={ onOpenServers } /> }
-      { forgeData()?.canManage && <Updates /> }
-      { forgeData()?.canManage && <GoogleCalendar /> }
-      { forgeData()?.canManage && <RunnerKeySection /> }
-
+    <>
       <p className="bwx-hint">How Forge behaves, and why. The rules cannot be changed from this page.</p>
 
       <div className="fk-tabs bwx-rules-tabs" role="tablist" aria-label="Rule topics" data-testid="bwx-rules-tabs">
@@ -374,11 +367,11 @@ export function SettingsScreen( { section = '', onOpenServers }: { section?: str
             role="tab"
             id={ `rules-tab-${ one.id }` }
             className="fk-tab"
-            aria-selected={ one.id === active }
+            aria-selected={ one.id === shown.id }
             aria-controls={ `rules-${ one.id }` }
-            tabIndex={ one.id === active ? 0 : -1 }
+            tabIndex={ one.id === shown.id ? 0 : -1 }
             data-testid={ `bwx-rules-tab-${ one.id }` }
-            onClick={ () => setActive( one.id ) }
+            onClick={ () => onActive( one.id ) }
             onKeyDown={ ( event ) => onKey( event, index ) }
           >
             { one.title }
@@ -404,6 +397,105 @@ export function SettingsScreen( { section = '', onOpenServers }: { section?: str
             ) ) }
           </ul>
         </Panel>
+      </div>
+    </>
+  );
+}
+
+/** The sections of Settings, in order. Only administrators get the first three. */
+const SECTIONS = [
+  { id: 'connections', label: 'Connections', admin: true },
+  { id: 'updates', label: 'Updates', admin: true },
+  { id: 'google', label: 'Google Calendar', admin: true },
+  { id: 'rules', label: 'How Forge behaves', admin: false },
+];
+
+/**
+ * Settings is one set of tabs, one section at a time (#655). The open tab is
+ * kept in the address (`#screen=settings&tab=updates`), so a refresh or a
+ * shared link lands on it. Leaving Settings takes it out again.
+ *
+ * A link with only a rules topic (`&rules=capacity`, #528) opens that topic
+ * on the How Forge behaves tab.
+ */
+export function SettingsScreen( { section = '', tab = '', onOpenServers }: { section?: string; tab?: string; onOpenServers?: () => void } ) {
+  const admin = forgeData()?.canManage ?? false;
+  const tabsShown = SECTIONS.filter( ( one ) => admin || ! one.admin );
+  const wanted = '' !== tab ? tab : '' !== section ? 'rules' : '';
+  const [ active, setActive ] = useState( tabsShown.some( ( one ) => one.id === wanted ) ? wanted : tabsShown[ 0 ].id );
+  const [ rule, setRule ] = useState( RULES.some( ( one ) => one.id === section ) ? section : RULES[ 0 ].id );
+  const tabRefs = useRef< Map< string, HTMLButtonElement > >( new Map() );
+
+  // Keep the tab, and for the rules the topic, in the address.
+  useEffect( () => {
+    const rules = 'rules' === active ? `&rules=${ rule }` : '';
+
+    window.history.replaceState( null, '', `${ window.location.pathname }${ window.location.search }#screen=settings&tab=${ active }${ rules }` );
+  }, [ active, rule ] );
+
+  // Leaving Settings takes it out of the address, so a refresh elsewhere stays elsewhere.
+  useEffect( () => () => window.history.replaceState( null, '', window.location.pathname + window.location.search ), [] );
+
+  const onKey = ( event: KeyboardEvent< HTMLButtonElement >, index: number ) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: tabsShown.length - 1 - index }[ event.key ];
+
+    if ( undefined === step ) {
+      return;
+    }
+
+    event.preventDefault();
+    const next = tabsShown[ ( index + step + tabsShown.length ) % tabsShown.length ];
+
+    setActive( next.id );
+    tabRefs.current.get( next.id )?.focus();
+  };
+
+  return (
+    <div className="bwx-settings" data-testid="bwx-settings">
+      <div className="fk-tabs bwx-settings-tabs" role="tablist" aria-label="Settings sections" data-testid="bwx-settings-tabs">
+        { tabsShown.map( ( one, index ) => (
+          <button
+            key={ one.id }
+            ref={ ( element ) => {
+              if ( element ) {
+                tabRefs.current.set( one.id, element );
+              } else {
+                tabRefs.current.delete( one.id );
+              }
+            } }
+            type="button"
+            role="tab"
+            id={ `settings-tab-${ one.id }` }
+            className="fk-tab"
+            aria-selected={ one.id === active }
+            aria-controls={ `settings-${ one.id }` }
+            tabIndex={ one.id === active ? 0 : -1 }
+            data-testid={ `bwx-settings-tab-${ one.id }` }
+            onClick={ () => setActive( one.id ) }
+            onKeyDown={ ( event ) => onKey( event, index ) }
+          >
+            { one.label }
+          </button>
+        ) ) }
+      </div>
+
+      <div
+        key={ active }
+        id={ `settings-${ active }` }
+        role="tabpanel"
+        aria-labelledby={ `settings-tab-${ active }` }
+        className="bwx-settings-panel"
+        data-testid={ `bwx-settings-panel-${ active }` }
+      >
+        { 'connections' === active && (
+          <>
+            <ConnectionsPanel onOpenServers={ onOpenServers } />
+            <RunnerKeySection />
+          </>
+        ) }
+        { 'updates' === active && <Updates /> }
+        { 'google' === active && <GoogleCalendar /> }
+        { 'rules' === active && <Rules active={ rule } onActive={ setRule } /> }
       </div>
     </div>
   );

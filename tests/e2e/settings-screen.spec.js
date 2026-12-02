@@ -17,6 +17,7 @@ test('an administrator reads the rules one topic at a time, from tabs', async ({
   await page.getByTestId('bwx-screen-settings').click();
   const screen = page.getByTestId('bwx-settings');
   await expect(screen).toBeVisible();
+  await page.getByTestId('bwx-settings-tab-rules').click();
 
   // Every topic is a tab, and the first is open.
   const tabs = page.getByTestId('bwx-rules-tabs');
@@ -49,6 +50,7 @@ test('a link to one topic opens Settings on that tab', async ({ browser, baseURL
   await page.goto('/blueworx-forge/#screen=settings&rules=capacity');
 
   await expect(page.getByTestId('bwx-settings')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('bwx-settings-tab-rules')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('bwx-rules-tab-capacity')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('bwx-rules-capacity')).toBeVisible();
   await expect(page.getByTestId('bwx-rules-journey')).toHaveCount(0);
@@ -79,7 +81,7 @@ test('an administrator checks for updates from Settings, and nobody else can (#6
   const { version } = JSON.parse(await import('node:fs').then((fs) => fs.readFileSync('package.json', 'utf8')));
   const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
   const page = await admin.context.newPage();
-  await page.goto('/blueworx-forge/#screen=settings');
+  await page.goto('/blueworx-forge/#screen=settings&tab=updates');
 
   const updates = page.getByTestId('bwx-updates');
   await expect(updates).toBeVisible({ timeout: 30_000 });
@@ -104,5 +106,76 @@ test('an administrator checks for updates from Settings, and nobody else can (#6
   }
 
   await anon.close();
+  await admin.context.close();
+});
+
+// Settings is one set of tabs, one section at a time, and the tab is in the address.
+test('Settings shows one section at a time and keeps the tab in the address', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=settings');
+  await expect(page.getByTestId('bwx-settings')).toBeVisible({ timeout: 15_000 });
+
+  const tabs = page.getByTestId('bwx-settings-tabs');
+  for (const id of ['connections', 'updates', 'google', 'rules']) {
+    await expect(tabs.getByTestId(`bwx-settings-tab-${id}`)).toHaveRole('tab');
+  }
+  await expect(tabs.getByRole('tab')).toHaveText(['Connections', 'Updates', 'Google Calendar', 'How Forge behaves']);
+
+  // The first tab is open, and only its section is on the page.
+  const OPENS = { connections: 'bwx-connections', updates: 'bwx-updates', google: 'bwx-google-settings', rules: 'bwx-rules-tabs' };
+  const only = async (id) => {
+    await expect(tabs.getByTestId(`bwx-settings-tab-${id}`)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-testid^="bwx-settings-panel-"]')).toHaveCount(1);
+    await expect(page.getByTestId(`bwx-settings-panel-${id}`)).toBeVisible();
+    for (const [other, testId] of Object.entries(OPENS)) {
+      await expect(page.getByTestId(testId)).toHaveCount(other === id ? 1 : 0);
+    }
+  };
+  await only('connections');
+
+  for (const id of ['updates', 'google', 'rules', 'connections']) {
+    await tabs.getByTestId(`bwx-settings-tab-${id}`).click();
+    await only(id);
+    // The tab is in the address, so a refresh keeps it.
+    await expect.poll(() => page.url()).toContain(`tab=${id}`);
+  }
+
+  await tabs.getByTestId('bwx-settings-tab-google').click();
+  await page.reload();
+  await expect(page.getByTestId('bwx-settings')).toBeVisible({ timeout: 15_000 });
+  await only('google');
+
+  // The keyboard moves along the tabs.
+  await tabs.getByTestId('bwx-settings-tab-google').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByTestId('bwx-settings-tab-rules')).toBeFocused();
+  await only('rules');
+  await page.keyboard.press('Home');
+  await only('connections');
+
+  // Leaving Settings takes the tab out of the address.
+  await page.getByTestId('bwx-screen-work').click();
+  await expect(page.getByTestId('bwx-settings')).toHaveCount(0);
+  expect(page.url()).not.toContain('tab=');
+
+  await admin.context.close();
+});
+
+test('a link to one Settings tab opens it', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=settings&tab=google');
+
+  await expect(page.getByTestId('bwx-settings')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('bwx-settings-tab-google')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('bwx-google-settings')).toBeVisible();
+  await expect(page.getByTestId('bwx-updates')).toHaveCount(0);
+
+  // A tab nobody has heard of opens the first one.
+  await page.goto('about:blank');
+  await page.goto('/blueworx-forge/#screen=settings&tab=nope');
+  await expect(page.getByTestId('bwx-settings-tab-connections')).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+
   await admin.context.close();
 });
