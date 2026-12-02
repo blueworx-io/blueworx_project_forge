@@ -278,9 +278,9 @@ final class ConnectionsController {
 		$now = 'now' === (string) $request->get_param( 'check' );
 
 		// #629. Check now also looks again at the sites that were not loading,
-		// so a flag clears when the site is back rather than at the next round.
+		// after this answer has gone: a slow site never holds the page up.
 		if ( $now ) {
-			SiteCheck::run( null, true );
+			SiteCheck::retry_after_response();
 		}
 
 		if ( ! CloudwaysSettings::connected() ) {

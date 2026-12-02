@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, messageFor } from '../api';
 import { Button, Panel, Tag } from '../kit';
 import type { Tone } from '../kit';
@@ -91,11 +91,25 @@ export function ServersScreen() {
   const [ status, setStatus ] = useState< Servers | null >( null );
   const [ busy, setBusy ] = useState( true );
   const [ notice, setNotice ] = useState( '' );
+  const later = useRef< ReturnType< typeof setTimeout > | null >( null );
 
-  /** Reads the servers; `now` is the Check now button. Busy is set by whoever starts it. */
+  /**
+   * Reads the servers; `now` is the Check now button. Busy is set by whoever starts it.
+   *
+   * #629. Check now looks at the flagged sites again after its answer has
+   * gone, so what it shows of them is the last round's; read once more a few
+   * seconds on, to show how they came out.
+   */
   function read( now: boolean ) {
     return api< Servers >( now ? '/servers?check=now' : '/servers', { cache: 'fresh' } )
-      .then( setStatus )
+      .then( ( next ) => {
+        setStatus( next );
+
+        if ( now && ( next.sites ?? [] ).some( ( site ) => ! site.loads ) ) {
+          if ( null !== later.current ) clearTimeout( later.current );
+          later.current = setTimeout( () => void read( false ), 8000 );
+        }
+      } )
       .catch( ( error ) => setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => setBusy( false ) );
   }
@@ -109,6 +123,10 @@ export function ServersScreen() {
   // Opening the page is a check (busy starts true), unless one was made a few minutes ago.
   useEffect( () => {
     void read( false );
+
+    return () => {
+      if ( null !== later.current ) clearTimeout( later.current );
+    };
   }, [] );
 
   if ( null === status && busy ) {
@@ -118,6 +136,16 @@ export function ServersScreen() {
   if ( null !== status && ! status.connected ) {
     return (
       <div className="bwx-settings bwx-servers" data-testid="bwx-servers">
+        { ( status.sites ?? [] ).some( ( site ) => ! site.loads ) && (
+          <div className="bwx-moves bwx-servers-head">
+            <p className="bwx-hint" aria-live="polite">
+              { busy ? 'Checking…' : 'Sites that were not loading can be checked again.' }
+            </p>
+            <Button size="sm" variant="secondary" disabled={ busy } data-testid="bwx-servers-check" onClick={ check }>
+              Check now
+            </Button>
+          </div>
+        ) }
         <Screen state="empty" title="Cloudways is not connected" detail="Connect it in Settings, under Connections, to see the servers here." />
         <SitesNotLoading sites={ status.sites ?? [] } />
       </div>

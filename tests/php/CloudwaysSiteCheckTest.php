@@ -156,6 +156,70 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		$this->assertSame( array(), SiteCheck::report( $this->sites ) );
 	}
 
+	public function test_a_result_for_an_old_address_is_not_reported_for_the_new_one(): void {
+		$this->site_says( 500 );
+		SiteCheck::run( $this->sites );
+
+		$moved           = $this->sites;
+		$moved[0]['url'] = 'https://new-acme.test/';
+
+		$this->assertSame( array(), SiteCheck::report( $moved ) );
+
+		// And an old failure is not retried as though it were the new address's.
+		$GLOBALS['bwx_forge_test_http_requests'] = array();
+		SiteCheck::run( $moved, true );
+		$this->assertCount( 0, $GLOBALS['bwx_forge_test_http_requests'] );
+	}
+
+	public function test_a_retry_visits_at_most_its_limit_and_only_flagged_sites(): void {
+		$sites = array();
+
+		for ( $i = 1; $i <= 3; $i++ ) {
+			$sites[] = array(
+				'id'   => 'cst_' . $i,
+				'name' => 'Site ' . $i,
+				'url'  => "https://site{$i}.test/",
+			);
+			$this->site_says( 500 );
+		}
+
+		SiteCheck::run( $sites );
+		$GLOBALS['bwx_forge_test_http_requests'] = array();
+		$this->site_says( 200 );
+		$this->site_says( 200 );
+
+		SiteCheck::run( $sites, true, 2 );
+
+		$this->assertCount( 2, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertCount( 1, array_filter( SiteCheck::report( $sites ), static fn ( array $site ): bool => ! $site['loads'] ) );
+	}
+
+	public function test_a_run_does_not_undo_a_newer_result_for_a_site_it_visited_earlier(): void {
+		$this->site_says( 200 );
+		SiteCheck::run( $this->sites );
+
+		// A newer check lands while an older run is still going.
+		$GLOBALS['bwx_forge_test_now'] += 100;
+		update_option(
+			SiteCheck::OPTION,
+			array(
+				'cst_acme' => array(
+					'url'        => 'https://acme.test/',
+					'loads'      => false,
+					'detail'     => 'Error 500',
+					'since'      => 1000100,
+					'checked_at' => 1000100,
+				),
+			)
+		);
+
+		$GLOBALS['bwx_forge_test_now'] = 1000000;
+		$this->site_says( 200 );
+		SiteCheck::run( $this->sites );
+
+		$this->assertFalse( SiteCheck::report( $this->sites )[0]['loads'] );
+	}
+
 	public function test_an_address_without_a_scheme_is_visited_over_https(): void {
 		$this->site_says( 200 );
 

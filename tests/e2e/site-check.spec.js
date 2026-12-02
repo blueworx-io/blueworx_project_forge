@@ -109,3 +109,20 @@ test('the flag clears when the site loads again, on Check now and on the next sc
   await expect(running.getByTestId('bwx-app-site-down')).toHaveCount(0);
   await expect(page.locator(`[data-site="${siteIds.slow}"]`)).toHaveCount(0);
 });
+
+test('without Cloudways, flagged sites are still listed and Check now still clears them', async ({ page }) => {
+  test.slow();
+
+  await admin.api.del('/connections/cloudways');
+  await sitesSay({ [HOSTS.loads]: 'ok', [HOSTS.slow]: 'ok', [HOSTS.broken]: '500' });
+  await visitSites();
+
+  await signIn(page, ADMIN_USER, ADMIN_PASS);
+  await openServers(page);
+  await expect(page.getByText('Cloudways is not connected')).toBeVisible({ timeout: 60000 });
+  await expect(page.locator(`[data-site="${siteIds.broken}"]`)).toContainText('Error 500');
+
+  await sitesSay({ [HOSTS.loads]: 'ok', [HOSTS.slow]: 'ok', [HOSTS.broken]: 'ok' });
+  await page.getByTestId('bwx-servers-check').click();
+  await expect(page.locator(`[data-site="${siteIds.broken}"]`)).toHaveCount(0, { timeout: 60000 });
+});

@@ -56,6 +56,18 @@ final class SiteCheck {
 	private const BUDGET = 240;
 
 	/**
+	 * How many flagged sites Check now looks at again, so one press stays short.
+	 */
+	private const RETRY_BATCH = 5;
+
+	/**
+	 * Whether this request has already queued its retry.
+	 *
+	 * @var bool
+	 */
+	private static $retry_queued = false;
+
+	/**
 	 * Hooks up the scheduled visit, scheduling it lazily like the other jobs,
 	 * so a site that updated into this feature gets it without being
 	 * reactivated.
@@ -64,7 +76,8 @@ final class SiteCheck {
 		add_filter( 'cron_schedules', array( self::class, 'schedules' ) );
 		add_action( self::HOOK, array( self::class, 'scheduled' ) );
 
-		if ( is_admin() && false === wp_next_scheduled( self::HOOK ) ) {
+		// Not only from the admin: a studio that works in the app alone gets it too.
+		if ( false === wp_next_scheduled( self::HOOK ) ) {
 			wp_schedule_event( time() + 5 * MINUTE_IN_SECONDS, self::INTERVAL, self::HOOK );
 		}
 	}
@@ -105,40 +118,93 @@ final class SiteCheck {
 	/**
 	 * Visits the sites.
 	 *
+	 * What is saved is only what this run visited, laid over what is kept at
+	 * the end, and a result never replaces a newer one. A scheduled round and
+	 * a Check now that overlap therefore cannot undo each other.
+	 *
 	 * @param array<int, array<string, mixed>>|null $sites        Client sites to visit; the active ones when null.
 	 * @param bool                                  $only_failing Visit only the sites last seen not loading, to see whether they are back.
+	 * @param int                                   $limit        Most sites to visit; 0 for no limit but the time budget.
 	 */
-	public static function run( ?array $sites = null, bool $only_failing = false ): void {
+	public static function run( ?array $sites = null, bool $only_failing = false, int $limit = 0 ): void {
 		$sites   = self::with_address( is_array( $sites ) ? $sites : ClientSites::all( 'active' ) );
 		$started = time();
-
-		// What is no longer a site with an address is forgotten.
-		$kept  = array_intersect_key( self::stored(), $sites );
-		$order = array_keys( $sites );
+		$before  = self::stored();
+		$order   = array_keys( $sites );
+		$visited = array();
 
 		// Visited longest ago first, never-visited ones before any.
 		usort(
 			$order,
-			static function ( string $a, string $b ) use ( $kept ): int {
-				return (int) ( $kept[ $a ]['checked_at'] ?? 0 ) <=> (int) ( $kept[ $b ]['checked_at'] ?? 0 );
+			static function ( string $a, string $b ) use ( $before ): int {
+				return (int) ( $before[ $a ]['checked_at'] ?? 0 ) <=> (int) ( $before[ $b ]['checked_at'] ?? 0 );
 			}
 		);
 
 		foreach ( $order as $id ) {
-			$was = $kept[ $id ] ?? null;
+			$was = $before[ $id ] ?? null;
+
+			// A result for an address the site no longer has says nothing about it.
+			if ( null !== $was && (string) $was['url'] !== (string) $sites[ $id ]['url'] ) {
+				$was = null;
+			}
 
 			if ( $only_failing && ( null === $was || ! empty( $was['loads'] ) ) ) {
 				continue;
 			}
 
-			if ( time() - $started > self::BUDGET ) {
+			if ( time() - $started > self::BUDGET || ( $limit > 0 && count( $visited ) >= $limit ) ) {
 				break;
 			}
 
-			$kept[ $id ] = self::visit( $sites[ $id ], $was );
+			$visited[ $id ] = self::visit( $sites[ $id ], $was );
 		}
 
-		update_option( self::OPTION, $kept, false );
+		// What is no longer a site with an address is forgotten.
+		$latest = array_intersect_key( self::stored(), $sites );
+
+		foreach ( $visited as $id => $result ) {
+			if ( (int) ( $latest[ $id ]['checked_at'] ?? 0 ) <= (int) $result['checked_at'] ) {
+				$latest[ $id ] = $result;
+			}
+		}
+
+		update_option( self::OPTION, $latest, false );
+	}
+
+	/**
+	 * Looks again at the sites that were not loading, once the answer to the
+	 * request in hand has gone, so Check now never waits on a slow site.
+	 */
+	public static function retry_after_response(): void {
+		if ( ! self::$retry_queued ) {
+			self::$retry_queued = true;
+			add_action( 'shutdown', array( self::class, 'retry' ) );
+		}
+	}
+
+	/**
+	 * Looks again at a few of the sites that were not loading.
+	 *
+	 * Nothing here may reach the person who asked: whatever it prints is
+	 * thrown away, and anything that goes wrong is left for the next round.
+	 */
+	public static function retry(): void {
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
+			litespeed_finish_request();
+		}
+
+		ob_start();
+
+		try {
+			self::run( null, true, self::RETRY_BATCH );
+		} catch ( Throwable $thrown ) {
+			unset( $thrown );
+		} finally {
+			ob_end_clean();
+		}
 	}
 
 	/**
@@ -152,7 +218,8 @@ final class SiteCheck {
 		$report = array();
 
 		foreach ( self::stored() as $id => $seen ) {
-			if ( ! isset( $sites[ $id ] ) ) {
+			// Only what was seen at the address the site has now.
+			if ( ! isset( $sites[ $id ] ) || (string) $sites[ $id ]['url'] !== (string) $seen['url'] ) {
 				continue;
 			}
 
