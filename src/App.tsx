@@ -335,9 +335,14 @@ export function App() {
   const [ screen, showScreen ] = useState< ScreenName >( landing.screen ?? 'work' );
   // Moving screen is asking to see it as it is now (#701): its reads re-check
   // at once, where an idle tab waits minutes between them.
+  // #655. Which Settings tab a link asked for. `n` counts the links, so a new
+  // one opens afresh even when it names the tab already open.
+  const [ settingsLink, setSettingsLink ] = useState( { tab: landing.tab, rules: landing.rules, n: 0 } );
   const setScreen = ( next: ScreenName ) => {
     recheckOnNextRead();
     showScreen( next );
+    // Settings opened again from the menu starts on its first tab, not on an old link's.
+    if ( 'settings' !== next ) setSettingsLink( ( link ) => ( '' === link.tab && '' === link.rules ? link : { ...link, tab: '', rules: '' } ) );
   };
   const [ view, setView ] = useState< ViewName >( 'board' );
   // #561. Which client the profile screen shows.
@@ -399,6 +404,29 @@ export function App() {
       } ),
     []
   );
+
+  // #655. A Settings link pasted into a Forge tab that is already open changes
+  // only the address, so it is read when the address changes, not just on load.
+  useEffect( () => {
+    const onHash = () => {
+      const hash = window.location.hash;
+
+      if ( ! admin || ! /(?:^|[#&])screen=settings(?:&|$)/.test( hash ) ) {
+        return;
+      }
+
+      recheckOnNextRead();
+      showScreen( 'settings' );
+      setSettingsLink( ( link ) => ( {
+        tab: /(?:^|[#&])tab=([a-z]+)/.exec( hash )?.[ 1 ] ?? '',
+        rules: /(?:^|[#&])rules=([a-z]+)/.exec( hash )?.[ 1 ] ?? '',
+        n: link.n + 1,
+      } ) );
+    };
+
+    window.addEventListener( 'hashchange', onHash );
+    return () => window.removeEventListener( 'hashchange', onHash );
+  }, [ admin ] );
 
   /*
    * #606. Opening Forge brings the signed-in person's Google Calendar into
@@ -642,7 +670,7 @@ export function App() {
         { 'subscriptions' === screen && <SubscriptionsScreen key={ generation } /> }
         { 'availability' === screen && <AvailabilityScreen key={ generation } person={ landing.person } /> }
         { 'packages' === screen && <PackagesScreen key={ generation } /> }
-        { 'settings' === screen && <SettingsScreen key={ generation } section={ landing.rules } tab={ landing.tab } onOpenServers={ () => go( 'servers' ) } /> }
+        { 'settings' === screen && <SettingsScreen key={ `${ generation }-${ settingsLink.n }` } section={ settingsLink.rules } tab={ settingsLink.tab } onOpenServers={ () => go( 'servers' ) } /> }
         { 'servers' === screen && <ServersScreen key={ generation } /> }
         { 'people' === screen && <PeopleScreen key={ generation } person={ landing.person } /> }
         { 'clients' === screen && <ClientsScreen key={ generation } onOpen={ ( id ) => go( 'client', undefined, id ) } /> }

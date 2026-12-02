@@ -211,12 +211,13 @@ interface RunnerKeyStatus {
 /**
  * The Forge Runner's key, for an administrator. The runner on Luke's PC
  * sends it instead of a login, and it reaches only the cards the Agent is
- * doing. Shown once when it is made, kept only in this component's state,
+ * doing. Shown once when it is made, kept only in memory,
  * and never read back from Forge, which keeps a hash of it and nothing else.
+ * It lives in the Settings screen's state, not this section's, so switching
+ * tabs while it is being made does not lose it.
  */
-function RunnerKeySection() {
+function RunnerKeySection( { shown, onShown }: { shown: string; onShown: ( key: string ) => void } ) {
   const [ status, setStatus ] = useState< RunnerKeyStatus | null >( null );
-  const [ shown, setShown ] = useState( '' );
   const [ busy, setBusy ] = useState( false );
   const [ notice, setNotice ] = useState( '' );
 
@@ -237,7 +238,7 @@ function RunnerKeySection() {
     try {
       const answer = await api< RunnerKeyStatus >( '/runner/key', { method, body } );
 
-      setShown( answer.key ?? '' );
+      onShown( answer.key ?? '' );
       setStatus( { ...answer, key: undefined } );
     } catch ( error ) {
       setNotice( messageFor( error, 'That could not be done.' ) );
@@ -410,6 +411,11 @@ const SECTIONS = [
   { id: 'rules', label: 'How Forge behaves', admin: false },
 ];
 
+/** One value out of the address, such as `tab` in `#screen=settings&tab=updates`. */
+function inAddress( name: string ): string {
+  return new RegExp( `(?:^|[#&])${ name }=([a-z]+)` ).exec( window.location.hash )?.[ 1 ] ?? '';
+}
+
 /**
  * Settings is one set of tabs, one section at a time (#655). The open tab is
  * kept in the address (`#screen=settings&tab=updates`), so a refresh or a
@@ -421,9 +427,16 @@ const SECTIONS = [
 export function SettingsScreen( { section = '', tab = '', onOpenServers }: { section?: string; tab?: string; onOpenServers?: () => void } ) {
   const admin = forgeData()?.canManage ?? false;
   const tabsShown = SECTIONS.filter( ( one ) => admin || ! one.admin );
-  const wanted = '' !== tab ? tab : '' !== section ? 'rules' : '';
+  // The address first: Refresh opens this screen again, and the address holds
+  // the tab the person is on. A first visit has none, and uses the link's.
+  const opened = /(?:^|[#&])screen=settings(?:&|$)/.test( window.location.hash );
+  const startTab = opened ? inAddress( 'tab' ) : tab;
+  const startRule = opened && '' !== inAddress( 'rules' ) ? inAddress( 'rules' ) : section;
+  const wanted = '' !== startTab ? startTab : '' !== startRule ? 'rules' : '';
   const [ active, setActive ] = useState( tabsShown.some( ( one ) => one.id === wanted ) ? wanted : tabsShown[ 0 ].id );
-  const [ rule, setRule ] = useState( RULES.some( ( one ) => one.id === section ) ? section : RULES[ 0 ].id );
+  const [ rule, setRule ] = useState( RULES.some( ( one ) => one.id === startRule ) ? startRule : RULES[ 0 ].id );
+  // The runner key, shown once, is kept here so it survives a switch of tab.
+  const [ runnerKey, setRunnerKey ] = useState( '' );
   const tabRefs = useRef< Map< string, HTMLButtonElement > >( new Map() );
 
   // Keep the tab, and for the rules the topic, in the address.
@@ -485,12 +498,13 @@ export function SettingsScreen( { section = '', tab = '', onOpenServers }: { sec
         role="tabpanel"
         aria-labelledby={ `settings-tab-${ active }` }
         className="bwx-settings-panel"
+        tabIndex={ 0 }
         data-testid={ `bwx-settings-panel-${ active }` }
       >
         { 'connections' === active && (
           <>
             <ConnectionsPanel onOpenServers={ onOpenServers } />
-            <RunnerKeySection />
+            <RunnerKeySection shown={ runnerKey } onShown={ setRunnerKey } />
           </>
         ) }
         { 'updates' === active && <Updates /> }

@@ -179,3 +179,60 @@ test('a link to one Settings tab opens it', async ({ browser, baseURL }) => {
 
   await admin.context.close();
 });
+
+// Review fixes for #655.
+test('Refresh keeps the Settings tab, and a link pasted into an open Forge tab is honoured', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/');
+  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('bwx-screen-settings').click();
+  await expect(page.getByTestId('bwx-settings')).toBeVisible();
+
+  // Refresh stays on the tab the person chose, not the one Settings first opened on.
+  await page.getByTestId('bwx-settings-tab-google').click();
+  await expect(page.getByTestId('bwx-google-settings')).toBeVisible();
+  await page.getByTestId('bwx-refresh-all').click();
+  await expect(page.getByTestId('bwx-settings-tab-google')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('bwx-google-settings')).toBeVisible();
+
+  // A link pasted into this same tab changes only the address, and is still followed.
+  await page.evaluate(() => { window.location.hash = '#screen=settings&tab=updates'; });
+  await expect(page.getByTestId('bwx-settings-tab-updates')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('bwx-updates')).toBeVisible();
+
+  // From another screen too.
+  await page.getByTestId('bwx-screen-work').click();
+  await expect(page.getByTestId('bwx-settings')).toHaveCount(0);
+  await page.evaluate(() => { window.location.hash = '#screen=settings&tab=google'; });
+  await expect(page.getByTestId('bwx-settings-tab-google')).toHaveAttribute('aria-selected', 'true');
+
+  // The open panel can be tabbed into from its tab.
+  await page.getByTestId('bwx-settings-tab-google').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('bwx-settings-panel-google')).toBeFocused();
+
+  await admin.context.close();
+});
+
+test('a new runner key is still there after switching Settings tabs', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  await admin.api.del('/runner/key');
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=settings');
+
+  const section = page.getByTestId('bwx-runner-key');
+  await expect(section.getByTestId('bwx-runner-key-status')).toContainText('There is no runner key yet.', { timeout: 60_000 });
+  await section.getByRole('button', { name: 'Make key' }).click();
+  await expect(page.getByTestId('bwx-runner-key-shown')).toBeVisible({ timeout: 60_000 });
+  const key = await section.getByLabel('Runner key', { exact: true }).inputValue();
+
+  await page.getByTestId('bwx-settings-tab-updates').click();
+  await expect(page.getByTestId('bwx-runner-key')).toHaveCount(0);
+  await page.getByTestId('bwx-settings-tab-connections').click();
+  await expect(page.getByTestId('bwx-runner-key-shown')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('bwx-runner-key').getByLabel('Runner key', { exact: true })).toHaveValue(key);
+
+  await admin.api.del('/runner/key');
+  await admin.context.close();
+});

@@ -4953,3 +4953,8 @@ select.bwx-select,
   gap: 16px;
   align-content: start;
 }
+/* The open panel can take focus from its tab, so a keyboard user reads it from the top. */
+.bwx-settings-panel:focus-visible {
+  outline: none;
+  box-shadow: var( --focus-ring );
+}
