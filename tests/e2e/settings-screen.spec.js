@@ -276,3 +276,35 @@ test('a pasted link keeps a new runner key, a quick tab switch keeps its buttons
 
   await admin.context.close();
 });
+
+test('Connections reads the runner key again on return, and Back leaves Settings even after the menu entry is used', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  await admin.api.del('/runner/key');
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=settings');
+  await expect(page.getByTestId('bwx-runner-key-status')).toContainText('There is no runner key yet.', { timeout: 60_000 });
+
+  // A key made somewhere else (another browser tab) shows when Connections is opened again.
+  await page.getByTestId('bwx-settings-tab-updates').click();
+  expect((await admin.api.post('/runner/key', {})).ok()).toBe(true);
+  await page.getByTestId('bwx-settings-tab-connections').click();
+  await expect(page.getByTestId('bwx-runner-key-status')).not.toContainText('There is no runner key yet.', { timeout: 60_000 });
+  await expect(page.getByTestId('bwx-runner-key-make')).toHaveCount(0);
+  await admin.api.del('/runner/key');
+
+  // A link from the board, the menu's Settings entry, then Back: the board.
+  await page.goto('about:blank');
+  await page.goto('/blueworx-forge/');
+  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => { window.location.hash = '#screen=settings&tab=google'; });
+  await expect(page.getByTestId('bwx-settings')).toBeVisible();
+  await page.getByTestId('bwx-screen-settings').click();
+  await page.goBack();
+  await expect(page.getByTestId('bwx-settings')).toHaveCount(0);
+
+  // The spent link is forgotten: Settings from the menu opens its first tab.
+  await page.getByTestId('bwx-screen-settings').click();
+  await expect(page.getByTestId('bwx-settings-tab-connections')).toHaveAttribute('aria-selected', 'true');
+
+  await admin.context.close();
+});

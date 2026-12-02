@@ -343,7 +343,7 @@ export function App() {
   const cameFrom = useRef< ScreenName | null >( null );
   const setScreen = ( next: ScreenName ) => {
     recheckOnNextRead();
-    cameFrom.current = null;
+    if ( 'settings' !== next ) cameFrom.current = null;
     showScreen( next );
     // Settings opened again from the menu starts on its first tab, not on an old link's.
     if ( 'settings' !== next ) setSettingsLink( ( link ) => ( '' === link.tab && '' === link.rules ? link : { ...link, tab: '', rules: '' } ) );
@@ -424,6 +424,8 @@ export function App() {
           recheckOnNextRead();
           showScreen( cameFrom.current );
           cameFrom.current = null;
+          // The link is spent: Settings opened again from the menu starts on its first tab.
+          setSettingsLink( ( link ) => ( { ...link, tab: '', rules: '' } ) );
         }
 
         return;

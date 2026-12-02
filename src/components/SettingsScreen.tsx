@@ -215,23 +215,31 @@ interface RunnerKeyStatus {
  * and never read back from Forge, which keeps a hash of it and nothing else.
  * Its state is held by the Settings screen, not by the section, so switching
  * tabs, even while the key is being made, loses neither the key nor the
- * buttons' state. It is read from Forge once, the first time it is wanted.
+ * buttons' state. It is read from Forge each time the Connections tab is
+ * opened, so a key made elsewhere, or a read that failed, does not linger.
  */
 function useRunnerKey( wanted: boolean ) {
   const [ status, setStatus ] = useState< RunnerKeyStatus | null >( null );
   const [ shown, setShown ] = useState( '' );
   const [ busy, setBusy ] = useState( false );
   const [ notice, setNotice ] = useState( '' );
-  const asked = useRef( false );
+  // Counts the starts and ends of changes made here, so a read that overlapped
+  // one is dropped rather than landed over it.
+  const changes = useRef( 0 );
 
   useEffect( () => {
-    if ( ! wanted || asked.current ) {
+    if ( ! wanted ) {
       return;
     }
 
-    asked.current = true;
+    const before = changes.current;
+
     void api< RunnerKeyStatus >( '/runner/key', { cache: 'fresh' } )
-      .then( setStatus )
+      .then( ( fresh ) => {
+        if ( before === changes.current && 0 === before % 2 ) {
+          setStatus( fresh );
+        }
+      } )
       .catch( ( error ) => setNotice( messageFor( error, 'The runner key could not be read.' ) ) );
   }, [ wanted ] );
 
@@ -240,6 +248,7 @@ function useRunnerKey( wanted: boolean ) {
       return;
     }
 
+    changes.current += 1;
     setBusy( true );
     setNotice( '' );
 
@@ -251,6 +260,7 @@ function useRunnerKey( wanted: boolean ) {
     } catch ( error ) {
       setNotice( messageFor( error, 'That could not be done.' ) );
     } finally {
+      changes.current += 1;
       setBusy( false );
     }
   }
