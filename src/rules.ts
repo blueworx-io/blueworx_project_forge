@@ -709,7 +709,7 @@ export const RULES: RuleSection[] = [
     title: 'Who can do what',
     rules: [
       {
-        what: 'An administrator can check for a newer Forge and install it from Settings, without going into WordPress admin. It installs the same release WordPress would offer under Plugins, and only when it is newer.',
+        what: 'An administrator can check for a newer Forge and install it from Settings, on the Updates tab, without going into WordPress admin. It installs the same release WordPress would offer under Plugins, and only when it is newer.',
         why: 'Keeping Forge up to date should not mean leaving it.',
       },
       {
@@ -812,7 +812,7 @@ export const RULES: RuleSection[] = [
       },
       {
         what: 'Forge asks Cloudways about the servers only when an administrator opens Servers or presses Check now. Opening the page again within five minutes, or pressing Check now within fifteen seconds, shows the last answer.',
-        why: 'Nothing checks in the background yet, and asking Cloudways over and over says nothing new.',
+        why: 'Cloudways is not checked in the background, and asking it over and over says nothing new.',
       },
       {
         what: 'Each application on a server is matched to a client by its address, ignoring https, www and anything after the domain. Applications that match no client are listed as not matched.',
@@ -821,6 +821,10 @@ export const RULES: RuleSection[] = [
       {
         what: 'A server Cloudways last reported as anything but running is on the Daily standup, under The studio itself, for administrators only. If Cloudways can\'t be reached, servers show as unreachable and the standup keeps what Cloudways last reported.',
         why: 'Only administrators can see the servers, and an outage at Cloudways shouldn\'t hide a server that was down or flag every one that wasn\'t.',
+      },
+      {
+        what: 'Every fifteen minutes Forge visits the address of each active client site. A site that gives no answer, times out or answers with a 5xx error is listed under Sites not loading on Servers, and marked on its application, even while its server shows as running. The flag clears by itself the next time the site loads; Check now asks for the sites that were flagged to be looked at again, in the background, and the page shows the answers as they come in. Only one site is checked at a time, and a round that runs long carries straight on with the sites it did not reach.',
+        why: 'A server can be running while the site on it is broken, and the client would be the first to notice.',
       },
       {
         what: 'Once the WordPress multisite network is connected, an administrator can create a client\'s site on it from the client\'s page, on any of their sites that has no WordPress site connected yet. The address and title are theirs to choose; the site gets whatever plugins are switched on across the network.',
@@ -947,7 +951,7 @@ export const RULES: RuleSection[] = [
     title: 'Forge Runner',
     rules: [
       {
-        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time.',
+        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, on the Connections tab, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time. Making a key never replaces one made in the meantime, say in another tab: only Replace key does that, and it asks first.',
         why: 'The Agent never gets a login, and an administrator\'s login would let the runner reach the whole site.',
       },
       {

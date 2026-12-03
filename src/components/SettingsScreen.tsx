@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { api, forgeData, messageFor } from '../api';
+import { ApiError, api, forgeData, messageFor } from '../api';
 import { Button, Field, Panel, Tag, TextInput } from '../kit';
 import { RULES } from '../rules';
 import { whenOf } from '../signals';
@@ -202,6 +202,8 @@ function GoogleCalendar() {
 
 interface RunnerKeyStatus {
   exists: boolean;
+  /** Tells one key from the next; nothing to do with the key itself. */
+  id: string;
   enabled: boolean;
   created_at: number;
   last_used_at: number;
@@ -211,41 +213,102 @@ interface RunnerKeyStatus {
 /**
  * The Forge Runner's key, for an administrator. The runner on Luke's PC
  * sends it instead of a login, and it reaches only the cards the Agent is
- * doing. Shown once when it is made, kept only in this component's state,
+ * doing. Shown once when it is made, kept only in memory,
  * and never read back from Forge, which keeps a hash of it and nothing else.
+ * Its state is held by the Settings screen, not by the section, so switching
+ * tabs, even while the key is being made, loses neither the key nor the
+ * buttons' state. It is read from Forge each time the Connections tab is
+ * opened, so a key made elsewhere, or a read that failed, does not linger.
+ * The key made here is offered to copy only while a read says it is still
+ * the site's own: replaced or removed in another tab, it goes, and while the
+ * key's state is not known it is held back.
  */
-function RunnerKeySection() {
+function useRunnerKey( wanted: boolean ) {
   const [ status, setStatus ] = useState< RunnerKeyStatus | null >( null );
-  const [ shown, setShown ] = useState( '' );
+  const [ made, setMade ] = useState< { key: string; id: string } | null >( null );
   const [ busy, setBusy ] = useState( false );
   const [ notice, setNotice ] = useState( '' );
+  // Counts the starts and ends of changes made here, so a read that overlapped
+  // one is dropped rather than landed over it.
+  const changes = useRef( 0 );
+  // How many reads are under way. While any is, and when the last one failed,
+  // the buttons are away: what they would act on is not known to be true.
+  const reads = useRef( 0 );
+  const [ reading, setReading ] = useState( false );
+
+  async function read() {
+    const before = changes.current;
+
+    reads.current += 1;
+    setReading( true );
+
+    try {
+      const fresh = await api< RunnerKeyStatus >( '/runner/key', { cache: 'fresh' } );
+
+      if ( before === changes.current && 0 === before % 2 ) {
+        setStatus( fresh );
+        setNotice( '' );
+
+        // A key replaced or removed elsewhere is no use to copy.
+        setMade( ( held ) => ( held && fresh.exists && held.id === fresh.id ? held : null ) );
+      }
+    } catch ( error ) {
+      if ( before === changes.current && 0 === before % 2 ) {
+        setStatus( null );
+        setNotice( messageFor( error, 'The runner key could not be read.' ) );
+      }
+    } finally {
+      reads.current -= 1;
+      setReading( 0 < reads.current );
+    }
+  }
 
   useEffect( () => {
-    void api< RunnerKeyStatus >( '/runner/key', { cache: 'fresh' } )
-      .then( setStatus )
-      .catch( ( error ) => setNotice( messageFor( error, 'The runner key could not be read.' ) ) );
-  }, [] );
+    // One microtask on, so the read's own state changes are not made inside the effect itself.
+    if ( wanted ) {
+      void Promise.resolve().then( read );
+    } else {
+      // Away from Connections the key may change elsewhere, so the buttons
+      // come back disabled, until the read on return lands.
+      void Promise.resolve().then( () => setReading( true ) );
+    }
+  }, [ wanted ] );
 
   async function change( method: 'POST' | 'PATCH' | 'DELETE', body?: unknown, ask?: string ) {
     if ( ask && ! window.confirm( ask ) ) {
       return;
     }
 
+    changes.current += 1;
     setBusy( true );
     setNotice( '' );
 
     try {
       const answer = await api< RunnerKeyStatus >( '/runner/key', { method, body } );
 
-      setShown( answer.key ?? '' );
+      setMade( answer.key ? { key: answer.key, id: answer.id } : null );
       setStatus( { ...answer, key: undefined } );
     } catch ( error ) {
       setNotice( messageFor( error, 'That could not be done.' ) );
+
+      // Refused because a key was made elsewhere: show that key's state.
+      if ( error instanceof ApiError && error.data.key ) {
+        setStatus( error.data.key as RunnerKeyStatus );
+      }
     } finally {
+      changes.current += 1;
       setBusy( false );
     }
   }
 
+  const shown = made && status?.exists && status.id === made.id ? made.key : '';
+
+  return { status, shown, busy, reading, notice, change, read };
+}
+
+function RunnerKeySection( { runner }: { runner: ReturnType< typeof useRunnerKey > } ) {
+  const { status, shown, busy: changing, reading, notice, change, read } = runner;
+  const busy = changing || reading;
   const exists = status?.exists ?? false;
   const used = status && 0 < status.last_used_at ? `Last used ${ whenOf( status.last_used_at ) }.` : 'Not used yet.';
 
@@ -282,6 +345,14 @@ function RunnerKeySection() {
           </p>
         ) }
 
+        { ! status && ! reading && (
+          <div className="bwx-moves">
+            <Button size="sm" variant="secondary" data-testid="bwx-runner-key-reread" onClick={ () => void read() }>
+              Try again
+            </Button>
+          </div>
+        ) }
+
         { status && (
           <div className="bwx-moves">
             { exists ? (
@@ -309,7 +380,7 @@ function RunnerKeySection() {
                 </Button>
               </>
             ) : (
-              <Button size="sm" data-testid="bwx-runner-key-make" disabled={ busy } onClick={ () => void change( 'POST' ) }>
+              <Button size="sm" data-testid="bwx-runner-key-make" disabled={ busy } onClick={ () => void change( 'POST', { only_new: true } ) }>
                 Make key
               </Button>
             ) }
@@ -328,9 +399,7 @@ function RunnerKeySection() {
  * Read-only by design. The rules are written in src/rules.ts, and a change to
  * how Forge behaves changes that file in the same pull request.
  */
-export function SettingsScreen( { section = '', onOpenServers }: { section?: string; onOpenServers?: () => void } ) {
-  const known = RULES.some( ( one ) => one.id === section );
-  const [ active, setActive ] = useState( known ? section : RULES[ 0 ].id );
+function Rules( { active, onActive }: { active: string; onActive: ( id: string ) => void } ) {
   const tabs = useRef< Map< string, HTMLButtonElement > >( new Map() );
 
   const shown = RULES.find( ( one ) => one.id === active ) ?? RULES[ 0 ];
@@ -346,17 +415,12 @@ export function SettingsScreen( { section = '', onOpenServers }: { section?: str
     event.preventDefault();
     const next = RULES[ ( index + step + RULES.length ) % RULES.length ];
 
-    setActive( next.id );
+    onActive( next.id );
     tabs.current.get( next.id )?.focus();
   };
 
   return (
-    <div className="bwx-settings" data-testid="bwx-settings">
-      { forgeData()?.canManage && <ConnectionsPanel onOpenServers={ onOpenServers } /> }
-      { forgeData()?.canManage && <Updates /> }
-      { forgeData()?.canManage && <GoogleCalendar /> }
-      { forgeData()?.canManage && <RunnerKeySection /> }
-
+    <>
       <p className="bwx-hint">How Forge behaves, and why. The rules cannot be changed from this page.</p>
 
       <div className="fk-tabs bwx-rules-tabs" role="tablist" aria-label="Rule topics" data-testid="bwx-rules-tabs">
@@ -374,11 +438,11 @@ export function SettingsScreen( { section = '', onOpenServers }: { section?: str
             role="tab"
             id={ `rules-tab-${ one.id }` }
             className="fk-tab"
-            aria-selected={ one.id === active }
+            aria-selected={ one.id === shown.id }
             aria-controls={ `rules-${ one.id }` }
-            tabIndex={ one.id === active ? 0 : -1 }
+            tabIndex={ one.id === shown.id ? 0 : -1 }
             data-testid={ `bwx-rules-tab-${ one.id }` }
-            onClick={ () => setActive( one.id ) }
+            onClick={ () => onActive( one.id ) }
             onKeyDown={ ( event ) => onKey( event, index ) }
           >
             { one.title }
@@ -404,6 +468,142 @@ export function SettingsScreen( { section = '', onOpenServers }: { section?: str
             ) ) }
           </ul>
         </Panel>
+      </div>
+    </>
+  );
+}
+
+/** The sections of Settings, in order. Only administrators get the first three. */
+const SECTIONS = [
+  { id: 'connections', label: 'Connections', admin: true },
+  { id: 'updates', label: 'Updates', admin: true },
+  { id: 'google', label: 'Google Calendar', admin: true },
+  { id: 'rules', label: 'How Forge behaves', admin: false },
+];
+
+/** One value out of the address, such as `tab` in `#screen=settings&tab=updates`. */
+function inAddress( name: string ): string {
+  return new RegExp( `(?:^|[#&])${ name }=([a-z]+)` ).exec( window.location.hash )?.[ 1 ] ?? '';
+}
+
+/**
+ * Settings is one set of tabs, one section at a time (#655). The open tab is
+ * kept in the address (`#screen=settings&tab=updates`), so a refresh or a
+ * shared link lands on it. Leaving Settings takes it out again.
+ *
+ * A link with only a rules topic (`&rules=capacity`, #528) opens that topic
+ * on the How Forge behaves tab.
+ */
+export function SettingsScreen( { section = '', tab = '', link = 0, onOpenServers }: { section?: string; tab?: string; link?: number; onOpenServers?: () => void } ) {
+  const admin = forgeData()?.canManage ?? false;
+  const tabsShown = SECTIONS.filter( ( one ) => admin || ! one.admin );
+  /** The tab and rules topic a link asks for, or the first tab and topic when it asks for none that exist. */
+  const startOf = ( wantedTab: string, wantedRule: string ) => {
+    const named = '' !== wantedTab ? wantedTab : '' !== wantedRule ? 'rules' : '';
+
+    return {
+      tab: tabsShown.some( ( one ) => one.id === named ) ? named : tabsShown[ 0 ].id,
+      rule: RULES.some( ( one ) => one.id === wantedRule ) ? wantedRule : RULES[ 0 ].id,
+    };
+  };
+  // The address first: Refresh opens this screen again, and the address holds
+  // the tab the person is on. A first visit has none, and uses the link's.
+  const opened = /(?:^|[#&])screen=settings(?:&|$)/.test( window.location.hash );
+  const startTab = opened ? inAddress( 'tab' ) : tab;
+  const startRule = opened && '' !== inAddress( 'rules' ) ? inAddress( 'rules' ) : section;
+  const [ active, setActive ] = useState( () => startOf( startTab, startRule ).tab );
+  const [ rule, setRule ] = useState( () => startOf( startTab, startRule ).rule );
+  // The runner key, shown once, is kept here so it survives a switch of tab.
+  const runner = useRunnerKey( admin && 'connections' === active );
+
+  // A link opened while Settings is showing moves it to that tab without
+  // starting the screen over, so a key that is being made is not lost.
+  const lastLink = useRef( link );
+  useEffect( () => {
+    if ( lastLink.current === link ) {
+      return;
+    }
+
+    lastLink.current = link;
+    const next = startOf( tab, section );
+
+    setActive( next.tab );
+    setRule( next.rule );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ link, tab, section ] );
+  const tabRefs = useRef< Map< string, HTMLButtonElement > >( new Map() );
+
+  // Keep the tab, and for the rules the topic, in the address.
+  useEffect( () => {
+    const rules = 'rules' === active ? `&rules=${ rule }` : '';
+
+    window.history.replaceState( null, '', `${ window.location.pathname }${ window.location.search }#screen=settings&tab=${ active }${ rules }` );
+  }, [ active, rule ] );
+
+  // Leaving Settings takes it out of the address, so a refresh elsewhere stays elsewhere.
+  useEffect( () => () => window.history.replaceState( null, '', window.location.pathname + window.location.search ), [] );
+
+  const onKey = ( event: KeyboardEvent< HTMLButtonElement >, index: number ) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: tabsShown.length - 1 - index }[ event.key ];
+
+    if ( undefined === step ) {
+      return;
+    }
+
+    event.preventDefault();
+    const next = tabsShown[ ( index + step + tabsShown.length ) % tabsShown.length ];
+
+    setActive( next.id );
+    tabRefs.current.get( next.id )?.focus();
+  };
+
+  return (
+    <div className="bwx-settings" data-testid="bwx-settings">
+      <div className="fk-tabs bwx-settings-tabs" role="tablist" aria-label="Settings sections" data-testid="bwx-settings-tabs">
+        { tabsShown.map( ( one, index ) => (
+          <button
+            key={ one.id }
+            ref={ ( element ) => {
+              if ( element ) {
+                tabRefs.current.set( one.id, element );
+              } else {
+                tabRefs.current.delete( one.id );
+              }
+            } }
+            type="button"
+            role="tab"
+            id={ `settings-tab-${ one.id }` }
+            className="fk-tab"
+            aria-selected={ one.id === active }
+            aria-controls={ `settings-${ one.id }` }
+            tabIndex={ one.id === active ? 0 : -1 }
+            data-testid={ `bwx-settings-tab-${ one.id }` }
+            onClick={ () => setActive( one.id ) }
+            onKeyDown={ ( event ) => onKey( event, index ) }
+          >
+            { one.label }
+          </button>
+        ) ) }
+      </div>
+
+      <div
+        key={ active }
+        id={ `settings-${ active }` }
+        role="tabpanel"
+        aria-labelledby={ `settings-tab-${ active }` }
+        className="bwx-settings-panel"
+        tabIndex={ 0 }
+        data-testid={ `bwx-settings-panel-${ active }` }
+      >
+        { 'connections' === active && (
+          <>
+            <ConnectionsPanel onOpenServers={ onOpenServers } />
+            <RunnerKeySection runner={ runner } />
+          </>
+        ) }
+        { 'updates' === active && <Updates /> }
+        { 'google' === active && <GoogleCalendar /> }
+        { 'rules' === active && <Rules active={ rule } onActive={ setRule } /> }
       </div>
     </div>
   );

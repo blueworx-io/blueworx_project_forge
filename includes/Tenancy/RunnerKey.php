@@ -67,6 +67,7 @@ final class RunnerKey {
 			self::OPTION,
 			array(
 				'hash'         => hash( 'sha256', $key ),
+				'id'           => bin2hex( random_bytes( 8 ) ),
 				'created_at'   => bwx_forge_now(),
 				'created_by'   => $by,
 				'enabled'      => true,
@@ -79,15 +80,19 @@ final class RunnerKey {
 	}
 
 	/**
-	 * What an administrator is shown. Never the key, never its hash.
+	 * What an administrator is shown. Never the key, never its hash. The id
+	 * is random and has nothing to do with the key: it only tells one key
+	 * from the next, so a screen holding a key it made can tell whether that
+	 * key is still the site's.
 	 *
-	 * @return array{exists: bool, enabled: bool, created_at: int, created_by: int, last_used_at: int}
+	 * @return array{exists: bool, id: string, enabled: bool, created_at: int, created_by: int, last_used_at: int}
 	 */
 	public static function status(): array {
 		$stored = self::stored();
 
 		return array(
 			'exists'       => null !== $stored,
+			'id'           => (string) ( $stored['id'] ?? '' ),
 			'enabled'      => null !== $stored && ! empty( $stored['enabled'] ),
 			'created_at'   => (int) ( $stored['created_at'] ?? 0 ),
 			'created_by'   => (int) ( $stored['created_by'] ?? 0 ),
