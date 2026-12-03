@@ -142,7 +142,8 @@ export function ServersScreen() {
 
   // Numbers the reads, so an answer that comes back late, after a newer read began, is dropped.
   const latestRead = useRef( 0 );
-  const settled = useRef( 0 );
+  // Counts the reads whose answer was shown. One that failed showed nothing newer, so a poll out meanwhile still counts.
+  const answered = useRef( 0 );
 
   /** Reads the servers; `now` is the Check now button. Busy is set by whoever starts it. */
   function read( now: boolean ) {
@@ -161,6 +162,7 @@ export function ServersScreen() {
       .then( ( next ) => {
         if ( ! current() ) return;
 
+        answered.current += 1;
         setStatus( next );
 
         // It came after all: what said it was late is out of date.
@@ -169,7 +171,6 @@ export function ServersScreen() {
       .catch( ( error ) => current() && setNotice( messageFor( error, 'The servers could not be read.' ) ) )
       .finally( () => {
         window.clearTimeout( gone );
-        settled.current += 1;
 
         if ( mounted.current && own === latestRead.current ) setBusy( false );
       } );
@@ -203,10 +204,10 @@ export function ServersScreen() {
 
     const timer = window.setTimeout( () => {
       // Not an answer to keep if a read was started since: that read says more.
-      // Nor one that was overtaken by a read that finished while it was out.
+      // Nor one that was overtaken by a read whose answer was shown while it was out.
       const started = latestRead.current;
-      const done = settled.current;
-      const current = () => mounted.current && started === latestRead.current && done === settled.current;
+      const done = answered.current;
+      const current = () => mounted.current && started === latestRead.current && done === answered.current;
 
       fresh< Servers >( '/servers' )
         .then( ( next ) => current() && setStatus( next ) )
