@@ -125,6 +125,9 @@ final class Plugin {
 
 		// #702. SureCart renewals, hourly, out of the way of anybody's board.
 		Commerce\SureCart\Sync::register();
+
+		// #629. Each client site's address is visited every fifteen minutes.
+		Cloudways\SiteCheck::register();
 	}
 
 	/**
@@ -156,6 +159,7 @@ final class Plugin {
 		Slack\Morning::unschedule();
 		GitHub\Module::unschedule();
 		Commerce\SureCart\Sync::unschedule();
+		Cloudways\SiteCheck::unschedule();
 		flush_rewrite_rules();
 	}
 }

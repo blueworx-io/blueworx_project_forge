@@ -12,6 +12,7 @@ namespace Blueworx\Forge\Rest;
 use Blueworx\Forge\Admin\ConnectionsScreen;
 use Blueworx\Forge\Cloudways\Client as Cloudways;
 use Blueworx\Forge\Cloudways\Settings as CloudwaysSettings;
+use Blueworx\Forge\Cloudways\SiteCheck;
 use Blueworx\Forge\Cloudways\Status;
 use Blueworx\Forge\GitHub\Jobs as GitHubJobs;
 use Blueworx\Forge\GitHub\Settings as GitHubSettings;
@@ -274,19 +275,34 @@ final class ConnectionsController {
 	 * @return \WP_REST_Response
 	 */
 	public static function servers( WP_REST_Request $request ) {
+		$now = 'now' === (string) $request->get_param( 'check' );
+
+		// #629. Check now also asks for the sites that were not loading to be
+		// looked at again. That is only asked for here: one background job does
+		// the visiting, and the screen reads `checking` until it has.
+		$queued = ! $now || SiteCheck::ask();
+
+		$extra = array(
+			'sites'        => SiteCheck::report(),
+			'checking'     => SiteCheck::checking(),
+			// The job could not be queued: the screen says so and Check now can be pressed again.
+			'queue_failed' => ! $queued || SiteCheck::failed(),
+		);
+
 		if ( ! CloudwaysSettings::connected() ) {
 			return rest_ensure_response(
-				array(
-					'ok'         => true,
-					'connected'  => false,
-					'checked_at' => 0,
-					'error'      => '',
-					'servers'    => array(),
+				array_merge(
+					array(
+						'ok'         => true,
+						'connected'  => false,
+						'checked_at' => 0,
+						'error'      => '',
+						'servers'    => array(),
+					),
+					$extra
 				)
 			);
 		}
-
-		$status = Status::read( 'now' === (string) $request->get_param( 'check' ) );
 
 		return rest_ensure_response(
 			array_merge(
@@ -294,7 +310,8 @@ final class ConnectionsController {
 					'ok'        => true,
 					'connected' => true,
 				),
-				$status
+				$extra,
+				Status::read( $now )
 			)
 		);
 	}
