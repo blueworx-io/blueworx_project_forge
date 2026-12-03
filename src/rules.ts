@@ -31,8 +31,8 @@ export const RULES: RuleSection[] = [
         why: 'Long columns were hard to scan and slowed the board down, and older work is still one click away.',
       },
       {
-        what: 'The Schedule leaves out released work, here and on the client\'s Schedule. It can be viewed by week or by day: the day view gives every day its own column and marks today.',
-        why: 'The Schedule is for work still in progress, and a day view makes it easier to see what is happening this week.',
+        what: 'The Schedule leaves out released work, here and on the client\'s Schedule. It opens by the day, with every day in its own column and today marked, and can be switched to weeks. On the studio\'s Schedule, one click on a bar opens its work, and hovering or tabbing onto a name shows it in full; on the client\'s Schedule, the name is what opens it. It shows two weeks back and six weeks ahead at most (the weeks view draws the week at each end whole); work dated outside that is named, with its year and whether it is overdue, but not drawn. On the client\'s Schedule, today is marked once there is work with both a start and a due date to draw; until then there is no chart.',
+        why: 'The Schedule is for work still in progress, and a chart that stretches to fit one distant date is too wide to read.',
       },
       {
         what: 'A card dragged to another column settles there straight away, and the board catches up in the background. Several cards can be moved one after another without any of them jumping back.',
@@ -471,6 +471,10 @@ export const RULES: RuleSection[] = [
         why: 'The same task listed three times reads as three problems.',
       },
       {
+        what: 'Cancelled, rejected and duplicate work is not on the standup, and neither is a reminder everyone on it has ticked. Deferred work stays, and so does a reminder with someone still to tick.',
+        why: 'The standup reads done work the same way My tasks does, so the two never disagree.',
+      },
+      {
         what: 'Work waiting on the client to review shows only under Requires Client Review on the standup, with no other cards. Work with a team member as reviewer stays under Work needing attention, and so do work waiting to be released and work sent back. A client review that was sent back or is overdue carries that as a tag on its card, and shows whatever its date.',
         why: 'What waits on the client is kept apart from what the team can act on.',
       },
@@ -487,7 +491,7 @@ export const RULES: RuleSection[] = [
         why: 'You can see what waits for you without opening each screen.',
       },
       {
-        what: 'From Up Next to Completed, recurring tasks and reminders included, work only shows on the standup once it is due today or late, or when it is Urgent; then everything about it shows. Blocked work always shows.',
+        what: 'From Up Next to Completed, recurring tasks and reminders included, work only shows on the standup once it is due today or late, or when it is Urgent; then everything about it shows. Blocked work always shows, and an urgent reminder shows as Urgent before its day.',
         why: 'Work that is planned and moving doesn\'t need talking about every morning until its date arrives.',
       },
       {
@@ -599,6 +603,10 @@ export const RULES: RuleSection[] = [
         why: 'Reminders can be told apart and sorted at a glance.',
       },
       {
+        what: 'Every reminder has a priority, like a task (Low, Normal, High or Urgent, Normal by default), and each person\'s copy carries it. An urgent reminder is in Today and on the standup straight away, before its first day.',
+        why: 'Some reminders can\'t wait for their day, and urgent should mean the same thing everywhere.',
+      },
+      {
         what: 'Reminders are free, so they never count against a client\'s support hours.',
         why: 'A reminder is a nudge, not paid work.',
       },
@@ -701,8 +709,12 @@ export const RULES: RuleSection[] = [
     title: 'Who can do what',
     rules: [
       {
-        what: 'An administrator can check for a newer Forge and install it from Settings, without going into WordPress admin. It installs the same release WordPress would offer under Plugins, and only when it is newer. Client sites still update the way they always have.',
+        what: 'An administrator can check for a newer Forge and install it from Settings, on the Updates tab, without going into WordPress admin. It installs the same release WordPress would offer under Plugins, and only when it is newer.',
         why: 'Keeping Forge up to date should not mean leaving it.',
+      },
+      {
+        what: 'Forge and the Forge client plugin install their own new releases without anybody pressing Update, on the studio and on every client site. It is not a setting, and it applies to these two plugins only: no other plugin on the site has its update setting changed. It relies on the background updates built into WordPress, so a site that blocks them, or never runs its scheduled tasks, still needs its updates pressed by hand. A site that has not already turned on automatic updates for Forge installs the first of these by hand; every release after it installs itself.',
+        why: 'A release should reach every site on its own; one that waits for a person to press Update can sit unseen on a site nobody opens.',
       },
       {
         what: 'A lead is a business we are talking to, kept on the Leads page under Clients. Only administrators add, edit, move or archive leads. A lead moves Lead → Opportunity → Client, or into the archive, from where it can be restored.',
@@ -781,7 +793,7 @@ export const RULES: RuleSection[] = [
         why: 'Today should be the day\'s work, not everything in progress.',
       },
       {
-        what: 'An urgent task is in Today on My tasks whatever its date, at the top, for whoever\'s turn it is. A reminder still waits for its first day.',
+        what: 'An urgent task or reminder is in Today on My tasks whatever its date, at the top, for whoever\'s turn it is.',
         why: 'Urgent work should never be sitting under Further out.',
       },
     ],
@@ -800,7 +812,7 @@ export const RULES: RuleSection[] = [
       },
       {
         what: 'Forge asks Cloudways about the servers only when an administrator opens Servers or presses Check now. Opening the page again within five minutes, or pressing Check now within fifteen seconds, shows the last answer.',
-        why: 'Nothing checks in the background yet, and asking Cloudways over and over says nothing new.',
+        why: 'Cloudways is not checked in the background, and asking it over and over says nothing new.',
       },
       {
         what: 'Each application on a server is matched to a client by its address, ignoring https, www and anything after the domain. Applications that match no client are listed as not matched.',
@@ -809,6 +821,10 @@ export const RULES: RuleSection[] = [
       {
         what: 'A server Cloudways last reported as anything but running is on the Daily standup, under The studio itself, for administrators only. If Cloudways can\'t be reached, servers show as unreachable and the standup keeps what Cloudways last reported.',
         why: 'Only administrators can see the servers, and an outage at Cloudways shouldn\'t hide a server that was down or flag every one that wasn\'t.',
+      },
+      {
+        what: 'Every fifteen minutes Forge visits the address of each active client site. A site that gives no answer, times out or answers with a 5xx error is listed under Sites not loading on Servers, and marked on its application, even while its server shows as running. The flag clears by itself the next time the site loads; Check now asks for the sites that were flagged to be looked at again, in the background, and the page shows the answers as they come in. Only one site is checked at a time, and a round that runs long carries straight on with the sites it did not reach.',
+        why: 'A server can be running while the site on it is broken, and the client would be the first to notice.',
       },
       {
         what: 'Once the WordPress multisite network is connected, an administrator can create a client\'s site on it from the client\'s page, on any of their sites that has no WordPress site connected yet. The address and title are theirs to choose; the site gets whatever plugins are switched on across the network.',
@@ -935,7 +951,7 @@ export const RULES: RuleSection[] = [
     title: 'Forge Runner',
     rules: [
       {
-        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time.',
+        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, on the Connections tab, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time. Making a key never replaces one made in the meantime, say in another tab: only Replace key does that, and it asks first.',
         why: 'The Agent never gets a login, and an administrator\'s login would let the runner reach the whole site.',
       },
       {
@@ -943,7 +959,7 @@ export const RULES: RuleSection[] = [
         why: 'The runner has no business with anyone else\'s work, and should not learn which other tasks exist.',
       },
       {
-        what: 'With the key, the runner can list the Agent\'s tasks in Up Next, In development or In review, read one task\'s own details and comments, move it from Up Next to In development, hand it over from In development to In review, and leave internal comments as the Agent. It can do nothing else: the key opens no other page or screen in Forge, and no other move.',
+        what: 'With the key, the runner can list the Agent\'s tasks in Up Next, In development or In review, read one task\'s own details and comments, see which plugin versions the task\'s client site last reported running, move it from Up Next to In development, hand it over from In development to In review, and leave internal comments as the Agent. It can do nothing else: the key opens no other page or screen in Forge, and no other move.',
         why: 'The runner needs to pick up work, do it and hand it back, and nothing more.',
       },
       {

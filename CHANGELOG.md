@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
+## [2.239.1] - 2026-12-03
+
+### Fixed
+
+- A client site no longer marks its saved copy as taken out of every page's load when it could not confirm that. It tries again on the next page instead.
+
+## [2.239.0] - 2026-12-03
+
+### Added
+
+- Reminders now have a priority, like tasks: Low, Normal, High or Urgent. An urgent reminder goes into Today on My tasks and onto the standup straight away, before its first day.
+
+## [2.238.0] - 2026-12-03
+
+### Added
+
+- Forge now checks that each client site loads, not just its Cloudways server. Every fifteen minutes it visits each active client site's address. A site that gives no answer, times out or returns a 5xx error is flagged on the Servers page, under Sites not loading and on its application, even while its server shows as running. The flag clears by itself when the site loads again, and Check now asks for the flagged sites to be looked at again. Only one site is ever being checked at a time: the scheduled round and Check now go through the same background job (#629).
+
+### Fixed
+
+- On a site that uses plain permalinks, Check now on the Servers page, and other screens that ask for a filtered list such as Capacity, no longer fail with "not found" (#629).
+
+## [2.237.0] - 2026-12-03
+
+### Changed
+
+- Settings is now one set of tabs: Connections, Updates, Google Calendar and How Forge behaves. Only the open section shows, instead of one long page. The open tab is kept in the address, so a refresh or a shared link opens the same one. The runner key sits under Connections (#655).
+- "Make key" no longer replaces a runner key someone made in another tab, so the runner using it keeps working. A new key is offered to copy only while it is still the site's key (#655).
+
+## [2.234.1] - 2026-11-30
+
+### Changed
+
+- Forge now fills in at most 10 minutes each for review and delivery time, instead of 20% and 10% of the estimate. Most review happens in the chat, so the bigger figures made the reviewer's capacity spike. You can still type more on a card that needs it.
+
+## [2.234.0] - 2026-11-28
+
+### Added
+
+- Sites now tell Forge which plugin versions they run.
+
+## [2.233.3] - 2026-11-28
+
+### Fixed
+
+- The Availability screen tests no longer fail now and then. They gave the app and the screen's own reads only five seconds, which a busy test run can exceed, so a slow load looked like a missing Availability entry in the rail. They now wait for the app and the screen to finish loading first. The screen was fine, and the tests still fail if the entry is really missing (#726).
+
+
+## [2.233.3] - 2026-11-28
+
+### Fixed
+
+- The Gantt chart is easier to read and to use. In the Days view each day is now 264 pixels wide, six times what it was, and the chart still scrolls sideways with Today bringing today into view. Hovering a name in the left column, or tabbing onto it, shows the full name. One click on a bar now opens the item, as clicking its name does; it also still marks what the item waits on and what waits on it. The chart can be reached and scrolled from the keyboard (it takes focus and is named "Schedule, scrolls sideways"). A long name stays whole inside the chart even on the last row, a dated column always keeps a date in view while scrolling, the name keeps a visible focus ring, and closing an item opened from a bar puts focus back on that bar. A name taller than the chart is shown whole over the screen, and focus lands on the chart or the tray when the item it came from is deleted. On a phone a long name stays above the bottom bar, and closing an item with Escape returns focus to the item opened last, whether it came from a bar or the Blocked strip. Each day names its month, a bar is named after its item for screen readers, and a name put away with Escape stays away while the pointer is still on it. If the Blocked button you opened an item from has gone (the item was unblocked), Escape puts focus on the next Blocked item or the current view. A long Blocked item no longer pushes the work screen sideways on a phone. Clicking a bar again keeps its marks (clicking the empty chart clears them), Escape from an item opened on a row with no bar leaves the full name showing, and a name drawn over the screen follows its row when the chart scrolls. Pressing Escape on the chart clears a bar's marks, so the keyboard can. A name on a row half cut off by the chart now opens clear of the edge instead of losing its last line, and a name goes when its row scrolls out of view or behind the phone bar. A name too tall for a phone is shown across the screen width and scrolls inside itself, names are fitted again when the screen is resized, a click on blank chart (the strip after the last day too) clears the marks, a Blocked title with no spaces wraps inside its button, deleting an item opened from the Blocked strip leaves focus in the strip, a name on a row part behind the page's top bar opens below it, and scrolling inside a tall name keeps its place. (#720)
+
+## [2.233.2] - 2026-11-28
+
+### Fixed
+
+- The daily standup no longer lists a reminder that everyone on it has ticked, or work that was cancelled, rejected or marked a duplicate, under Work needing attention. My tasks already treated both as done. Deferred work still shows, and so does a reminder with someone still to tick.
+
+## [2.233.1] - 2026-11-27
+
+### Fixed
+
+- The phone menu test no longer fails now and then. It tapped the menu's close button while the menu was still sliding in, so the tap landed where the button had been a moment before. It now waits for the menu to settle first. The menu itself was fine, and the test still fails if the close button is really broken (#719).
+
+## [2.233.0] - 2026-11-27
+
+### Added
+
+- Forge and the Forge client plugin now install their own new releases. Until now WordPress saw a release and waited for somebody to press Update, so one could sit unnoticed on a site nobody opens. Both plugins now tell WordPress to go ahead, the same way the BlueWorx Labs theme does, on the studio and on every client site. It is not a setting, and it covers these two plugins only: every other plugin keeps its own update setting. A site that has not already turned on WordPress's automatic updates for Forge has to install this release by hand once, because the switch only exists from this version on; every release after it installs itself. It uses the background updates built into WordPress, so a site that blocks them, or that never runs its scheduled tasks, still has to press Update by hand.
+
+## [2.232.0] - 2026-11-26
+
+### Changed
+
+- The Schedule now opens in the day view, with today marked, on the studio and on the client's site. Weeks are one press away.
+- The Schedule shows two weeks back and six weeks ahead at most. Work dated further out is not drawn, and says it is outside the weeks shown. The Earlier and Later buttons are gone, since there is no further to go.
+- On a phone, the client's Schedule buttons wrap instead of running off the card, a task's name stays beside the days when you scroll, and the note for work outside the weeks wraps on the screen.
+- Today on the Schedule is the date on the viewer's own device, not the UTC date.
+- The weeks view no longer drops work that is inside the six weeks ahead or two weeks back just because it falls in a part-week at the edge: the week at each end is drawn whole, and work past the six weeks ahead or two weeks back is not drawn in either view, so Days and Weeks agree on what is shown.
+- Work the Schedule does not draw because it is outside the weeks says so with its year, and still says Overdue when it is unfinished and past due.
 
 ## [2.231.2] - 2026-11-26
 

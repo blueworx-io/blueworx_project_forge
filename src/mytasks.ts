@@ -59,10 +59,10 @@ export function viewOf( one: Mine ): Slot {
   // Released or ticked off is done, and not listed. Completed but late
   // is still to ship, so it sorts by date like the rest (Luke, 2026-09-26).
   if ( 'released' === one.item.stage || one.ticked ) return 'done';
+  // Urgent is Today whatever its date (#507), a reminder's too, dated or not (#732).
+  if ( isUrgent( one ) ) return 'today';
   // A reminder with no dates at all (#611) waits under No date until ticked.
   if ( one.reminder && null === one.starts && null === one.due ) return 'nodate';
-  // Urgent is Today whatever its date (#507) — but a reminder still waits for its first day.
-  if ( isUrgent( one ) && ! one.reminder ) return 'today';
   // A reminder is Today from its first day until it is ticked (2026-09-25).
   const days = one.reminder && null !== one.starts ? one.starts : one.due;
   if ( null === days ) return 'later';

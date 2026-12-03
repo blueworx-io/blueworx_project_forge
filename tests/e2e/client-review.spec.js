@@ -124,11 +124,11 @@ test('the review takes no hours: none in capacity, none from the allowance', asy
 
   const saved = (await edited.json()).item;
   expect(saved.hours_review).toBe(0);
-  expect(saved.hours_delivery).toBe(1);
+  expect(saved.hours_delivery).toBe(0.17);
 
   // The allowance holds the work and the delivery, and nothing for the review.
   const after = await Forge.hourLedger(admin, made.site.id);
-  expect(before.balance - after.balance).toBeCloseTo(11, 5);
+  expect(before.balance - after.balance).toBeCloseTo(10.17, 5);
 
   // Capacity has nobody called "client", and the review is on nobody's week.
   const capacity = await admin.api.get(`/capacity?from=${FROM}&to=${TO}`);

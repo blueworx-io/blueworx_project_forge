@@ -9,11 +9,12 @@ declare( strict_types = 1 );
 
 namespace Blueworx\Forge\Standup;
 
+use Blueworx\Forge\Recurring\Reminders;
 use Blueworx\Forge\Tenancy\Agents;
 use Blueworx\Forge\Work\ClientReviewer;
 
 /**
- * #169. The fourteen inclusion rules, worked out from what is true now.
+ * #169. The fifteen inclusion rules, worked out from what is true now.
  *
  * **Nothing is stored on the item, and that is the whole issue.** The obvious
  * implementation puts a flag on a record when it starts needing attention and
@@ -141,12 +142,22 @@ final class Rules {
 	public const UNTRIAGED = 'untriaged';
 
 	/**
+	 * An urgent reminder before its day (#732).
+	 *
+	 * Urgent work is on the standup whatever its date, but a task is there
+	 * because something about it is outstanding. A reminder's copy is ticked
+	 * rather than moved through gates, so before its day nothing else would
+	 * ever bring it up.
+	 */
+	public const URGENT = 'urgent';
+
+	/**
 	 * Days a new piece of work is given before it counts as not triaged (#688).
 	 */
 	public const UNTRIAGED_GRACE_DAYS = 1;
 
 	/**
-	 * The fourteen, in the order a person reads them.
+	 * The fifteen, in the order a person reads them.
 	 *
 	 * Work first, because most days that is the whole answer. Then the two
 	 * queues that are somebody's turn, then what a client is waiting on us for,
@@ -164,6 +175,7 @@ final class Rules {
 		self::AWAITING_REVIEW,
 		self::AWAITING_RELEASE,
 		self::RETURNED,
+		self::URGENT,
 		self::UNTRIAGED,
 		self::STALE,
 		self::REQUEST_WAITING,
@@ -186,12 +198,13 @@ final class Rules {
 		self::AWAITING_REVIEW,
 		self::AWAITING_RELEASE,
 		self::RETURNED,
+		self::URGENT,
 		self::UNTRIAGED,
 		self::STALE,
 	);
 
 	/**
-	 * Whether this is one of the fourteen.
+	 * Whether this is one of the fifteen.
 	 *
 	 * @param string $rule Rule name.
 	 * @return bool
@@ -271,6 +284,15 @@ final class Rules {
 		$finished = in_array( $stage, self::FINISHED, true );
 		$due      = (string) ( $item['planned_due'] ?? '' );
 		$through  = null === $through || $through < $today ? $today : $through;
+
+		/*
+		 * Over is over. Cancelled, rejected or a duplicate is nobody's to do, and
+		 * a reminder everyone on it has ticked is done, which is how My tasks
+		 * already reads both. Deferred is still open, back at Future idea.
+		 */
+		if ( self::is_over( $item ) ) {
+			return array();
+		}
 
 		/*
 		 * Work in delivery, or waiting to be released, is off the standup
@@ -365,6 +387,11 @@ final class Rules {
 			$cards[] = self::work_card( self::GATE_UNMET, $item, array( 'unmet' => (array) $item['unmet'] ) );
 		}
 
+		// #732. An urgent reminder with nothing else to say is still on the list.
+		if ( array() === $cards && $urgent && ! $finished && Reminders::is_reminder( (string) ( $item['recurring_id'] ?? '' ) ) ) {
+			$cards[] = self::work_card( self::URGENT, $item, array( 'starts' => (string) ( $item['planned_start'] ?? '' ) ) );
+		}
+
 		// Only when nothing else is said about it: a card already on the board
 		// for a reason does not need a second one saying it is old.
 		if ( array() === $cards ) {
@@ -372,6 +399,33 @@ final class Rules {
 		}
 
 		return $cards;
+	}
+
+	/**
+	 * Whether a piece of work is finished with, whatever its stage says.
+	 *
+	 * Two kinds, both already treated as done on My tasks: work with a final
+	 * outcome other than deferred (cancelled, rejected, duplicate), and a
+	 * reminder whose every person has ticked it. A reminder with someone still
+	 * to tick stays, and so does any other chore.
+	 *
+	 * @param array<string, mixed> $item The work item.
+	 * @return bool
+	 */
+	private static function is_over( array $item ): bool {
+		$outcome = (string) ( $item['terminal_outcome'] ?? '' );
+
+		if ( '' !== $outcome && 'deferred' !== $outcome ) {
+			return true;
+		}
+
+		$people = array_map( 'strval', (array) ( $item['assignees'] ?? array() ) );
+
+		if ( array() === $people || ! Reminders::is_reminder( (string) ( $item['recurring_id'] ?? '' ) ) ) {
+			return false;
+		}
+
+		return array() === array_diff( $people, array_map( 'strval', array_keys( (array) ( $item['ticks'] ?? array() ) ) ) );
 	}
 
 	/**

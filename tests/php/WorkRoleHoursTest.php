@@ -20,11 +20,29 @@ use PHPUnit\Framework\TestCase;
  */
 final class WorkRoleHoursTest extends TestCase {
 
-	public function test_a_primary_estimate_seeds_the_other_two(): void {
+	public function test_a_small_estimate_seeds_the_other_two_by_share(): void {
+		$seeded = RoleHours::seed( array( 'hours_primary' => 0.5 ) );
+
+		$this->assertSame( 0.1, $seeded['hours_review'] );
+		$this->assertSame( 0.05, $seeded['hours_delivery'] );
+	}
+
+	public function test_seeded_review_and_delivery_stop_at_ten_minutes(): void {
 		$seeded = RoleHours::seed( array( 'hours_primary' => 10.0 ) );
 
-		$this->assertSame( 2.0, $seeded['hours_review'] );
-		$this->assertSame( 1.0, $seeded['hours_delivery'] );
+		$this->assertSame( 0.17, $seeded['hours_review'], 'most review happens in the chat, not on the card' );
+		$this->assertSame( 0.17, $seeded['hours_delivery'] );
+	}
+
+	public function test_a_typed_figure_above_ten_minutes_is_kept(): void {
+		$seeded = RoleHours::seed(
+			array(
+				'hours_primary'  => 10.0,
+				'hours_delivery' => 2.0,
+			)
+		);
+
+		$this->assertSame( 2.0, $seeded['hours_delivery'], 'the limit is on the default, not on people' );
 	}
 
 	public function test_it_does_not_overwrite_what_somebody_typed(): void {
@@ -36,7 +54,7 @@ final class WorkRoleHoursTest extends TestCase {
 		);
 
 		$this->assertSame( 4.0, $seeded['hours_review'], 'a figure that was set stays set' );
-		$this->assertSame( 1.0, $seeded['hours_delivery'] );
+		$this->assertSame( 0.17, $seeded['hours_delivery'] );
 	}
 
 	public function test_it_does_not_overwrite_a_deliberate_zero(): void {

@@ -793,10 +793,57 @@ final class StandupRulesTest extends TestCase {
 		$this->assertSame( array( Rules::UNTRIAGED ), $this->rules( Rules::for_item( $item, self::TODAY ) ) );
 	}
 
-	public function test_not_triaged_is_one_of_the_fourteen_and_about_work(): void {
-		$this->assertCount( 14, Rules::ALL );
+	public function test_not_triaged_is_one_of_the_fifteen_and_about_work(): void {
+		$this->assertCount( 15, Rules::ALL );
 		$this->assertTrue( Rules::exists( 'untriaged' ) );
 		$this->assertContains( Rules::UNTRIAGED, Rules::ABOUT_WORK );
+	}
+
+	/* ---------------------------------------- over is over (cancelled, ticked) */
+
+	public function test_cancelled_rejected_or_duplicate_work_is_not_on_the_list(): void {
+		foreach ( array( 'cancelled', 'rejected', 'duplicate' ) as $outcome ) {
+			$item = $this->item( array( 'planned_due' => '2026-03-01', 'terminal_outcome' => $outcome, 'assignees' => array( 'usr_one' ) ) );
+
+			$this->assertSame( array(), Rules::for_item( $item, self::TODAY ), $outcome );
+			$this->assertSame( array(), Rules::evaluate( array( 'items' => array( $item ) ), self::TODAY ), $outcome );
+		}
+	}
+
+	public function test_deferred_work_stays_on_the_list(): void {
+		$item = $this->item( array( 'planned_due' => '2026-03-01', 'terminal_outcome' => 'deferred' ) );
+
+		$this->assertSame( array( Rules::OVERDUE ), $this->rules( Rules::for_item( $item, self::TODAY ) ) );
+	}
+
+	public function test_a_reminder_everyone_has_ticked_is_not_on_the_list(): void {
+		$item = $this->item(
+			array(
+				'planned_due'  => '2026-03-01',
+				'recurring_id' => 'rem_one',
+				'assignees'    => array( 'usr_one', 'usr_two' ),
+				'ticks'        => array( 'usr_one' => 1_770_000_000, 'usr_two' => 1_770_000_100 ),
+			)
+		);
+
+		$this->assertSame( array(), Rules::for_item( $item, self::TODAY ) );
+	}
+
+	public function test_a_reminder_with_someone_still_to_tick_stays_on_the_list(): void {
+		$item = $this->item(
+			array(
+				'planned_due'  => '2026-03-01',
+				'recurring_id' => 'rem_one',
+				'assignees'    => array( 'usr_one', 'usr_two' ),
+				'ticks'        => array( 'usr_one' => 1_770_000_000 ),
+			)
+		);
+
+		$this->assertSame( array( Rules::OVERDUE ), $this->rules( Rules::for_item( $item, self::TODAY ) ) );
+
+		$item['ticks'] = array();
+
+		$this->assertSame( array( Rules::OVERDUE ), $this->rules( Rules::for_item( $item, self::TODAY ) ) );
 	}
 
 	/* ----------------------------------------------------------- the whole list */
@@ -936,9 +983,51 @@ final class StandupRulesTest extends TestCase {
 		$this->assertSame( array(), Rules::for_capacity( $position, array( '2026-03-11', '2026-03-11' ) ) );
 	}
 
-	public function test_there_are_fourteen_of_them(): void {
-		$this->assertCount( 14, Rules::ALL );
+	public function test_there_are_fifteen_of_them(): void {
+		$this->assertCount( 15, Rules::ALL );
 		$this->assertSame( Rules::ALL, array_unique( Rules::ALL ) );
 		$this->assertFalse( Rules::exists( 'looks-a-bit-quiet' ) );
+	}
+
+	/* ------------------------------------------------------- urgent reminders */
+
+	/**
+	 * A reminder's copy before its day, at Up Next, for one person (#732).
+	 *
+	 * @param string $priority Its priority.
+	 * @param string $due      Its last day.
+	 * @return array<string, mixed>
+	 */
+	private function reminder_copy( string $priority, string $due = '2026-03-17' ): array {
+		return $this->item(
+			array(
+				'stage'         => 'up-next',
+				'priority'      => $priority,
+				'planned_start' => $due,
+				'planned_due'   => $due,
+				'recurring_id'  => 'rem_one',
+				'assignees'     => array( 'usr_one' ),
+			)
+		);
+	}
+
+	public function test_an_urgent_reminder_is_on_the_list_before_its_day(): void {
+		$cards = Rules::for_item( $this->reminder_copy( 'urgent' ), self::TODAY );
+
+		$this->assertSame( array( Rules::URGENT ), $this->rules( $cards ) );
+		$this->assertSame( '2026-03-17', $cards[0]['detail']['starts'] );
+	}
+
+	public function test_a_reminder_that_is_not_urgent_waits_for_its_day(): void {
+		$this->assertSame( array(), Rules::for_item( $this->reminder_copy( 'high' ), self::TODAY ) );
+	}
+
+	public function test_an_urgent_reminder_on_its_day_is_due_today_and_nothing_more(): void {
+		$this->assertSame( array( Rules::DUE_TODAY ), $this->rules( Rules::for_item( $this->reminder_copy( 'urgent', self::TODAY ), self::TODAY ) ) );
+	}
+
+	public function test_urgent_is_one_of_the_fifteen_and_about_work(): void {
+		$this->assertTrue( Rules::exists( 'urgent' ) );
+		$this->assertContains( Rules::URGENT, Rules::ABOUT_WORK );
 	}
 }

@@ -3,7 +3,8 @@ import { Bell } from 'lucide-react';
 import type { Person, Reminder, Stage } from '../types';
 import { api, isDenied, messageFor } from '../api';
 import { useLiveReload } from '../live';
-import { DataView, EmptyState } from '../kit';
+import { DataView, EmptyState, Tag } from '../kit';
+import { PRIORITY_TONE, priorityRank } from '../priority';
 import type { Column } from '../kit';
 import { everybody, ItemPanel } from './ItemPanel';
 import { hourLabel } from '../hours';
@@ -139,6 +140,17 @@ export function RemindersScreen() {
         ),
     },
     { key: 'category', label: 'Type', width: 120, sortBy: ( r ) => r.category, render: ( r ) => CATEGORIES.find( ( one ) => one.id === r.category )?.label ?? 'General' },
+    {
+      key: 'priority',
+      label: 'Priority',
+      width: 110,
+      sortBy: ( r ) => priorityRank( r.priority ),
+      render: ( r ) => (
+        <span data-testid="bwx-reminder-priority-tag">
+          <Tag tone={ PRIORITY_TONE[ r.priority ] ?? 'neutral' }>{ r.priority }</Tag>
+        </span>
+      ),
+    },
     { key: 'client', label: 'Client', width: 200, sortBy: ( r ) => client( r.client_site_id ), render: ( r ) => client( r.client_site_id ) },
     { key: 'who', label: 'Who', width: 200, wrap: true, render: ( r ) => r.assignees.map( name ).join( ', ' ) },
     { key: 'when', label: 'When', width: 150, sortBy: ( r ) => r.starts_on, render: ( r ) => when( r ) },

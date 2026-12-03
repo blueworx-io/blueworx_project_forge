@@ -1,6 +1,7 @@
 import type { ForgeData, GateCheck, Requirement } from './types';
 import { announce, clear, forget, newestAt, read, recheckSoon, sameAnswer, shouldRevalidate, subscribe, touch, write } from './cache.mjs';
 import { todayIso } from './calendar';
+import { restUrlFor } from './restUrl.mjs';
 
 /**
  * Everything this app knows about the server it is running on.
@@ -243,7 +244,8 @@ async function fetchJson< T >(
   // A file goes as a form, and the browser sets the boundary itself.
   const form = options.body instanceof FormData;
 
-  const response = await fetch( `${ data.restUrl.replace( /\/$/, '' ) }${ path }`, {
+  // #629. Plain permalinks put the route in a query, so a path's own query joins it with &.
+  const response = await fetch( restUrlFor( data.restUrl, path ), {
     method: options.method ?? 'GET',
     headers: {
       ...( form ? {} : { 'Content-Type': 'application/json' } ),

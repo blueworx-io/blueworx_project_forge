@@ -128,6 +128,10 @@ test( 'with the key, the runner lists, reads, claims, hands over and comments on
   expect( card.problem ).toBe( 'Something needs doing.' );
   expect( card.checklist.map( ( line ) => line.text ) ).toEqual( [ 'Build it', 'Check it' ] );
   expect( card.next.to ).toBe( 'in-development' );
+  // #718. Open, so no outcome; and a site that has reported nothing.
+  expect( card.terminal_outcome ).toBe( '' );
+  expect( card.site_plugins ).toEqual( [] );
+  expect( card.site_reported_at ).toBe( 0 );
   expect( Array.isArray( card.comments ) ).toBe( true );
   for ( const leak of [ 'children', 'history', 'dependencies', 'parent_id', 'client_id', 'commercial_class' ] ) {
     expect( card, leak ).not.toHaveProperty( leak );
@@ -229,6 +233,55 @@ test( 'with the key, the runner lists, reads, claims, hands over and comments on
   // Nothing further: no move out of review, and In review is only read.
   expect( ( await runner.post( `/runner/cards/${ mine.id }/claim`, { record_version: after.item.record_version } ) ).status() ).toBe( 409 );
   expect( ( await runner.get( '/runner/cards?stage=in-review' ) ).status() ).toBe( 200 );
+
+  await runner.context.dispose();
+  await admin.context.close();
+} );
+
+test( 'the plugins a site reports reach its card, and a replacement site does not inherit them', async ( { browser, baseURL, request } ) => {
+  test.setTimeout( 240_000 );
+
+  const admin = await Forge.signedIn( browser, baseURL, ADMIN_USER, ADMIN_PASS );
+  const agent = await theAgent( admin.api );
+  const { site, people } = await workshop( admin, 'Plugins Co' );
+  const mine = await cardAtUpNext( admin, site, agent.id, people, `Agent card with a site ${ RUN }` );
+  const runner = await runnerWith( baseURL, await makeKey( admin ) );
+  const read = async () => ( await ( await runner.get( `/runner/cards/${ mine.id }` ) ).json() ).card;
+
+  // The site tells Forge what it runs; the bad entries are dropped, not refused.
+  const asSite = await Forge.asClientSite( admin.api, site.id, request );
+  const sent = await asSite.post( '/client/report', {
+    plugins: [
+      { slug: 'blueworx-forge-client', version: '9.9.9' },
+      { slug: 'Bad Slug!', version: '1.0.0' },
+      { slug: 'too-long-version', version: 'v'.repeat( 40 ) },
+      { slug: 'akismet', version: '5.3' },
+    ],
+  } );
+  expect( sent.status(), await sent.text() ).toBe( 200 );
+
+  const reported = await read();
+  expect( reported.site_plugins ).toEqual( [
+    { slug: 'blueworx-forge-client', version: '9.9.9' },
+    { slug: 'akismet', version: '5.3' },
+  ] );
+  expect( reported.site_reported_at ).toBeGreaterThan( 0 );
+
+  // A new key for the same site keeps what it said.
+  const sameSite = await Forge.asClientSite( admin.api, site.id, request );
+  expect( ( await read() ).site_plugins ).toHaveLength( 2 );
+
+  // Turned off and linked afresh, it is a different install: nothing carries over.
+  expect( ( await admin.api.del( `/client-sites/${ site.id }/integration/key` ) ).status() ).toBe( 200 );
+  await Forge.asClientSite( admin.api, site.id, request );
+  const replaced = await read();
+  expect( replaced.site_plugins ).toEqual( [] );
+  expect( replaced.site_reported_at ).toBe( 0 );
+
+  // The old install cannot put its list back afterwards.
+  const late = await sameSite.post( '/client/report', { plugins: [ { slug: 'akismet', version: '5.3' } ] } );
+  expect( late.status() ).not.toBe( 200 );
+  expect( ( await read() ).site_plugins ).toEqual( [] );
 
   await runner.context.dispose();
   await admin.context.close();

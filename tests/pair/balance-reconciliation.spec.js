@@ -17,6 +17,8 @@ import * as Forge from '../e2e/helpers/forge.js';
 
 const RUN = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 const GRANTED = 200;
+// Ten hours of work, plus at most ten minutes each for review and delivery (2.234.1).
+const PLANNED = 10.34;
 const TO_UP_NEXT = ['triage', 'documentation-period', 'up-next'];
 
 test.beforeAll(requireEnvironment);
@@ -76,11 +78,11 @@ test('the two interfaces agree at every step of a piece of work', async ({ brows
     },
   });
 
-  // Planned: thirteen hours are set aside, and both sides say so.
+  // Planned: the planned hours are set aside, and both sides say so.
   both = await bothSides(pair, signed);
 
   expect(both.client, 'after the work was planned').toBe(both.studio);
-  expect(both.studio).toBe(GRANTED - 13);
+  expect(both.studio).toBeCloseTo(GRANTED - PLANNED, 2);
 
   // Started: the reservation becomes spend, and the balance does not move.
   // #511. Out of Up Next into Design, then on into development.
@@ -103,19 +105,19 @@ test('the two interfaces agree at every step of a piece of work', async ({ brows
   both = await bothSides(pair, signed);
 
   expect(both.client, 'after the work started').toBe(both.studio);
-  expect(both.studio, 'converting a reservation costs nothing extra').toBe(GRANTED - 13);
+  expect(both.studio, 'converting a reservation costs nothing extra').toBeCloseTo(GRANTED - PLANNED, 2);
 
   /*
-   * And the drill-down holds together on its own. Thirteen reserved, thirteen
-   * released, thirteen spent — so nothing is still held and the client has been
+   * And the drill-down holds together on its own. The planned hours reserved,
+   * released and spent — so nothing is still held and the client has been
    * charged exactly once.
    */
   const drill = forSource(both.entries, planned.id);
 
-  expect(drill.reserved).toBe(13);
-  expect(drill.released).toBe(13);
-  expect(drill.used).toBe(13);
-  expect(drill.reserved - drill.released, 'nothing left held against started work').toBe(0);
+  expect(drill.reserved).toBeCloseTo(PLANNED, 2);
+  expect(drill.released).toBeCloseTo(PLANNED, 2);
+  expect(drill.used).toBeCloseTo(PLANNED, 2);
+  expect(drill.reserved - drill.released, 'nothing left held against started work').toBeCloseTo(0, 2);
 
   await pair.close();
 });

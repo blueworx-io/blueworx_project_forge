@@ -17,8 +17,8 @@ export const SECTIONS = [
   {
     id: 'work',
     title: 'Work needing attention',
-    blurb: 'Late, due, stopped, waiting on a requirement, with a team member to review or release, sent back, not yet triaged, or untouched for 30 days.',
-    rules: [ 'overdue', 'due-today', 'blocked', 'gate-unmet', 'untriaged', 'stale', 'awaiting-review', 'awaiting-release', 'returned' ],
+    blurb: 'Late, due, stopped, waiting on a requirement, with a team member to review or release, sent back, an urgent reminder, not yet triaged, or untouched for 30 days.',
+    rules: [ 'overdue', 'due-today', 'blocked', 'gate-unmet', 'urgent', 'untriaged', 'stale', 'awaiting-review', 'awaiting-release', 'returned' ],
   },
   {
     id: 'turn',
@@ -98,6 +98,7 @@ const RULE_WORD: Record< string, string > = {
   'awaiting-review': 'To review',
   'awaiting-release': 'Ready to ship',
   returned: 'Sent back',
+  urgent: 'Urgent',
   'request-waiting': 'Unanswered',
   'onboarding-waiting': 'Step waiting',
   'onboarding-overdue': 'Step overdue',
@@ -191,6 +192,8 @@ export function cardDetail( card: StandupCard ): string {
       return '' === said( 'due' ) ? '' : `Due ${ said( 'due' ) }`;
     case 'onboarding-overdue':
       return '' === said( 'due' ) ? '' : `Wanted by ${ said( 'due' ) }`;
+    case 'urgent':
+      return '' === said( 'starts' ) ? '' : `Starts ${ said( 'starts' ) }`;
     case 'untriaged':
       return '' === said( 'added' ) ? '' : `Added ${ said( 'added' ) }`;
     case 'stale':

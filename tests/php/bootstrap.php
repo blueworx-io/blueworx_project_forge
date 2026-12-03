@@ -12,6 +12,8 @@ declare( strict_types = 1 );
 
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'BWX_FORGE_PATH', dirname( __DIR__, 2 ) . '/' );
+define( 'BWX_FORGE_FILE', dirname( __DIR__, 2 ) . '/blueworx-forge.php' );
+define( 'BWX_FORGE_CLIENT_FILE', dirname( __DIR__, 2 ) . '/client/blueworx-forge-client.php' );
 
 // Core's own, and the units under test do date arithmetic with it.
 define( 'DAY_IN_SECONDS', 86400 );
@@ -140,9 +142,9 @@ class BWX_Forge_Test_Wpdb {
 	 * touching a database.
 	 *
 	 * @param string $query Prepared query.
-	 * @return int
+	 * @return int|false
 	 */
-	public function query( string $query ): int {
+	public function query( string $query ) {
 		bwx_forge_test_record( 'query', $query );
 
 		return 0;
@@ -553,6 +555,19 @@ function do_action( string $hook, ...$args ): void {
 }
 
 /**
+ * Stub. A plugin's folder and main file, as WordPress lists it. A test can
+ * rename the folder with $GLOBALS['bwx_forge_test_plugin_folders'][ <file> ].
+ *
+ * @param string $file A plugin's main file.
+ * @return string
+ */
+function plugin_basename( string $file ): string {
+	$folder = $GLOBALS['bwx_forge_test_plugin_folders'][ $file ] ?? basename( $file, '.php' );
+
+	return $folder . '/' . basename( $file );
+}
+
+/**
  * Stub. A clock the tests control, so a window can be tested without waiting.
  *
  * @return int
@@ -712,6 +727,88 @@ function wp_remote_request( string $url, array $args = array() ) {
 	return null === $queued
 		? new WP_Error( 'bwx_forge_test_no_response_queued', 'No response queued.' )
 		: $queued;
+}
+
+/**
+ * Stub. Records the one-off jobs Forge sets going (#629).
+ *
+ * @param int    $timestamp When.
+ * @param string $hook      The action.
+ * @return bool
+ */
+function wp_schedule_single_event( int $timestamp, string $hook ): bool {
+	if ( ! empty( $GLOBALS['bwx_forge_test_schedule_fails'] ) ) {
+		return false;
+	}
+
+	$GLOBALS['bwx_forge_test_single_events'][] = array( $timestamp, $hook );
+	return true;
+}
+
+/**
+ * Stub. When the next job on a hook is due, from the one-off jobs recorded (#629).
+ *
+ * @param string $hook The action.
+ * @return int|false
+ */
+function wp_next_scheduled( string $hook ) {
+	foreach ( $GLOBALS['bwx_forge_test_single_events'] ?? array() as $event ) {
+		if ( $event[1] === $hook ) {
+			return $event[0];
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Stub. There is no object cache in the unit tests, so nothing to clear (#629).
+ *
+ * @param string $key   Cache key.
+ * @param string $group Cache group.
+ * @return bool
+ */
+function wp_cache_delete( string $key, string $group = '' ): bool {
+	unset( $key, $group );
+	return true;
+}
+
+/**
+ * Stub. Counts the nudges to run cron (#629).
+ */
+function spawn_cron(): void {
+	$GLOBALS['bwx_forge_test_spawned'] = (int) ( $GLOBALS['bwx_forge_test_spawned'] ?? 0 ) + 1;
+}
+
+/**
+ * Stub. Whether this is a cron run; a test says so with
+ * $GLOBALS['bwx_forge_test_doing_cron'] (#629).
+ *
+ * @return bool
+ */
+function wp_doing_cron(): bool {
+	return ! empty( $GLOBALS['bwx_forge_test_doing_cron'] );
+}
+
+/**
+ * Stub. Where a file of this site's WordPress is.
+ *
+ * @param string $path Path.
+ * @return string
+ */
+function site_url( string $path = '' ): string {
+	return 'https://forge.test/' . ltrim( $path, '/' );
+}
+
+/**
+ * Stub. The safe read (#629), drawing on the same queue as the rest.
+ *
+ * @param string               $url  Request URL.
+ * @param array<string, mixed> $args Request arguments.
+ * @return array<string, mixed>|WP_Error
+ */
+function wp_safe_remote_get( string $url, array $args = array() ) {
+	return wp_remote_get( $url, $args );
 }
 
 /**

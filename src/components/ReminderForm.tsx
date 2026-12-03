@@ -14,6 +14,13 @@ import { withoutAgents } from '../agents';
 
 export type Site = ClientSite & { client_name: string };
 
+export const PRIORITIES: Array< { id: Reminder[ 'priority' ]; label: string } > = [
+  { id: 'low', label: 'Low' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'high', label: 'High' },
+  { id: 'urgent', label: 'Urgent' },
+];
+
 export const CATEGORIES: Array< { id: Reminder[ 'category' ]; label: string } > = [
   { id: 'campaign', label: 'Campaign' },
   { id: 'deadline', label: 'Deadline' },
@@ -28,6 +35,8 @@ export interface ReminderDraft {
   title: string;
   description: string;
   category: Reminder[ 'category' ];
+  /** #732. A task's priority, Normal unless picked. */
+  priority: Reminder[ 'priority' ];
   client_site_id: string;
   assignees: string[];
   starts_on: string;
@@ -43,7 +52,7 @@ function today(): string {
 }
 
 function blank( site = '' ): ReminderDraft {
-  return { title: '', description: '', category: 'general', client_site_id: site, assignees: [], starts_on: today(), ends_on: '', hours_each: '' };
+  return { title: '', description: '', category: 'general', priority: 'normal', client_site_id: site, assignees: [], starts_on: today(), ends_on: '', hours_each: '' };
 }
 
 /** A title without its type in front: "General: Catch up" reads "Catch up". */
@@ -66,6 +75,7 @@ export function fromReminder( reminder: Reminder ): ReminderDraft {
     title: bare( reminder.title ),
     description: reminder.description,
     category: reminder.category,
+    priority: reminder.priority,
     client_site_id: reminder.client_site_id,
     assignees: reminder.assignees,
     starts_on: reminder.starts_on,
@@ -115,6 +125,7 @@ function body( draft: ReminderDraft ) {
     title: titled( draft ),
     description: draft.description,
     category: draft.category,
+    priority: draft.priority,
     assignees: draft.assignees,
     starts_on: draft.starts_on,
     ends_on: draft.ends_on,
@@ -202,6 +213,17 @@ export function ReminderFields( {
         <label htmlFor="bwx-reminder-category">Type</label>
         <select id="bwx-reminder-category" className="bwx-select" data-testid="bwx-reminder-category" disabled={ readOnly } value={ draft.category } onChange={ ( event ) => set( 'category', event.target.value as Reminder[ 'category' ] ) }>
           { CATEGORIES.map( ( option ) => (
+            <option key={ option.id } value={ option.id }>
+              { option.label }
+            </option>
+          ) ) }
+        </select>
+      </div>
+
+      <div className="bwx-field">
+        <label htmlFor="bwx-reminder-priority">Priority</label>
+        <select id="bwx-reminder-priority" className="bwx-select" data-testid="bwx-reminder-priority" disabled={ readOnly } value={ draft.priority } onChange={ ( event ) => set( 'priority', event.target.value as Reminder[ 'priority' ] ) }>
+          { PRIORITIES.map( ( option ) => (
             <option key={ option.id } value={ option.id }>
               { option.label }
             </option>
