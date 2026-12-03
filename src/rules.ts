@@ -705,7 +705,7 @@ export const RULES: RuleSection[] = [
     title: 'Who can do what',
     rules: [
       {
-        what: 'An administrator can check for a newer Forge and install it from Settings, without going into WordPress admin. It installs the same release WordPress would offer under Plugins, and only when it is newer.',
+        what: 'An administrator can check for a newer Forge and install it from Settings, on the Updates tab, without going into WordPress admin. It installs the same release WordPress would offer under Plugins, and only when it is newer.',
         why: 'Keeping Forge up to date should not mean leaving it.',
       },
       {
@@ -943,7 +943,7 @@ export const RULES: RuleSection[] = [
     title: 'Forge Runner',
     rules: [
       {
-        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time.',
+        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, on the Connections tab, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time. Making a key never replaces one made in the meantime, say in another tab: only Replace key does that, and it asks first.',
         why: 'The Agent never gets a login, and an administrator\'s login would let the runner reach the whole site.',
       },
       {
