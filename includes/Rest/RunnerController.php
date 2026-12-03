@@ -124,9 +124,21 @@ final class RunnerController {
 	 * Makes a key, or replaces the one there was. The only answer that ever
 	 * carries it.
 	 *
-	 * @return WP_REST_Response
+	 * Settings' "Make key" sends `only_new`, and is refused when there is a
+	 * key already: one made in another tab since this one last looked would
+	 * otherwise be replaced without anybody being asked, and the runner using
+	 * it cut off.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
 	 */
-	public static function make_key(): WP_REST_Response {
+	public static function make_key( WP_REST_Request $request ) {
+		$body = (array) $request->get_json_params();
+
+		if ( ! empty( $body['only_new'] ) && RunnerKey::status()['exists'] ) {
+			return Errors::rest( 'runner_key_exists', __( 'There is a runner key already, made since this page last looked. It has not been replaced.', 'blueworx-forge' ), 409, array( 'key' => self::status() ) );
+		}
+
 		$key = RunnerKey::make( get_current_user_id() );
 
 		return self::no_store(

@@ -943,7 +943,7 @@ export const RULES: RuleSection[] = [
     title: 'Forge Runner',
     rules: [
       {
-        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, on the Connections tab, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time.',
+        what: 'The Forge Runner builds the tasks the Agent is doing. It signs in with a runner key, not a login. An administrator makes the key in Settings, on the Connections tab, under Runner key, and sees it once. There is one key per site, and it can be replaced, turned off or removed there at any time. Making a key never replaces one made in the meantime, say in another tab: only Replace key does that, and it asks first.',
         why: 'The Agent never gets a login, and an administrator\'s login would let the runner reach the whole site.',
       },
       {

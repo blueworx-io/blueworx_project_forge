@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { api, forgeData, messageFor } from '../api';
+import { ApiError, api, forgeData, messageFor } from '../api';
 import { Button, Field, Panel, Tag, TextInput } from '../kit';
 import { RULES } from '../rules';
 import { whenOf } from '../signals';
@@ -202,6 +202,8 @@ function GoogleCalendar() {
 
 interface RunnerKeyStatus {
   exists: boolean;
+  /** Tells one key from the next; nothing to do with the key itself. */
+  id: string;
   enabled: boolean;
   created_at: number;
   last_used_at: number;
@@ -217,10 +219,13 @@ interface RunnerKeyStatus {
  * tabs, even while the key is being made, loses neither the key nor the
  * buttons' state. It is read from Forge each time the Connections tab is
  * opened, so a key made elsewhere, or a read that failed, does not linger.
+ * The key made here is offered to copy only while a read says it is still
+ * the site's own: replaced or removed in another tab, it goes, and while the
+ * key's state is not known it is held back.
  */
 function useRunnerKey( wanted: boolean ) {
   const [ status, setStatus ] = useState< RunnerKeyStatus | null >( null );
-  const [ shown, setShown ] = useState( '' );
+  const [ made, setMade ] = useState< { key: string; id: string } | null >( null );
   const [ busy, setBusy ] = useState( false );
   const [ notice, setNotice ] = useState( '' );
   // Counts the starts and ends of changes made here, so a read that overlapped
@@ -244,10 +249,8 @@ function useRunnerKey( wanted: boolean ) {
         setStatus( fresh );
         setNotice( '' );
 
-        // A key removed elsewhere is no use to copy.
-        if ( ! fresh.exists ) {
-          setShown( '' );
-        }
+        // A key replaced or removed elsewhere is no use to copy.
+        setMade( ( held ) => ( held && fresh.exists && held.id === fresh.id ? held : null ) );
       }
     } catch ( error ) {
       if ( before === changes.current && 0 === before % 2 ) {
@@ -261,9 +264,13 @@ function useRunnerKey( wanted: boolean ) {
   }
 
   useEffect( () => {
+    // One microtask on, so the read's own state changes are not made inside the effect itself.
     if ( wanted ) {
-      // One microtask on, so the read's own state changes are not made inside the effect itself.
       void Promise.resolve().then( read );
+    } else {
+      // Away from Connections the key may change elsewhere, so the buttons
+      // come back disabled, until the read on return lands.
+      void Promise.resolve().then( () => setReading( true ) );
     }
   }, [ wanted ] );
 
@@ -279,15 +286,22 @@ function useRunnerKey( wanted: boolean ) {
     try {
       const answer = await api< RunnerKeyStatus >( '/runner/key', { method, body } );
 
-      setShown( answer.key ?? '' );
+      setMade( answer.key ? { key: answer.key, id: answer.id } : null );
       setStatus( { ...answer, key: undefined } );
     } catch ( error ) {
       setNotice( messageFor( error, 'That could not be done.' ) );
+
+      // Refused because a key was made elsewhere: show that key's state.
+      if ( error instanceof ApiError && error.data.key ) {
+        setStatus( error.data.key as RunnerKeyStatus );
+      }
     } finally {
       changes.current += 1;
       setBusy( false );
     }
   }
+
+  const shown = made && status?.exists && status.id === made.id ? made.key : '';
 
   return { status, shown, busy, reading, notice, change, read };
 }
@@ -366,7 +380,7 @@ function RunnerKeySection( { runner }: { runner: ReturnType< typeof useRunnerKey
                 </Button>
               </>
             ) : (
-              <Button size="sm" data-testid="bwx-runner-key-make" disabled={ busy } onClick={ () => void change( 'POST' ) }>
+              <Button size="sm" data-testid="bwx-runner-key-make" disabled={ busy } onClick={ () => void change( 'POST', { only_new: true } ) }>
                 Make key
               </Button>
             ) }
