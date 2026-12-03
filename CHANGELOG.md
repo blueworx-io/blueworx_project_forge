@@ -7,11 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
-## [2.235.0] - 2026-12-02
+## [2.236.0] - 2026-12-03
 
 ### Changed
 
 - Settings is now one set of tabs: Connections, Updates, Google Calendar and How Forge behaves. Only the open section shows, instead of one long page. The open tab is kept in the address, so a refresh or a shared link opens the same one. The runner key sits under Connections (#655).
+- "Make key" no longer replaces a runner key someone made in another tab, so the runner using it keeps working. A new key is offered to copy only while it is still the site's key (#655).
 
 ## [2.234.1] - 2026-11-30
 
