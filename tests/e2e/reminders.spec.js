@@ -784,3 +784,68 @@ test('only the author or an administrator converts a reminder', async ({ browser
   expect(converted.status(), await converted.text()).toBe(200);
 });
 
+
+// #732. A reminder's priority is a task's, and urgent is urgent at once.
+test('an urgent reminder is in Today and on the standup before its first day, and a priority change reaches the copy', async ({ browser, baseURL }) => {
+  // Four screens, each a page load of its own.
+  test.setTimeout(360_000);
+
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  const { client, site } = await Forge.makeSite(admin.api, 'RemindPrio', RUN_ID);
+  const today = (await admin.api.get('/standup')).today;
+  const person = await Forge.makePerson(admin.api, client.id, 'staff', 'remurgent');
+  const title = `Urgent ${RUN_ID}`;
+
+  const made = await admin.api.post('/reminders', { client_site_id: site.id, title, assignees: [person.id], starts_on: plus(today, 7), priority: 'urgent' });
+  expect(made.status(), await made.text()).toBe(200);
+  const reminder = (await made.json()).reminder;
+  expect(reminder.priority).toBe('urgent');
+  const copy = reminder.copies[0].item_id;
+  const undated = await admin.api.post('/reminders', { client_site_id: site.id, title: `Urgent undated ${RUN_ID}`, assignees: [person.id], priority: 'urgent' });
+  expect(undated.status(), await undated.text()).toBe(200);
+
+  // Their My tasks has it in Today, a week before it starts, and the undated one too.
+  const me = await Forge.signedIn(browser, baseURL, person.login, Forge.PASSWORD);
+  const mine = await me.context.newPage();
+  await mine.goto('/blueworx-forge/#screen=mytasks');
+  const table = mine.getByTestId('bwx-mytasks-table');
+  await expect(table).toBeVisible({ timeout: 60_000 });
+  await expect(mine.getByTestId('bwx-mytasks').locator('tbody tr', { hasText: title })).toHaveCount(1);
+  await expect(mine.getByTestId('bwx-mytasks').locator('tbody tr', { hasText: `Urgent undated ${RUN_ID}` })).toHaveCount(1);
+  await mine.close();
+
+  // The standup has it, marked urgent.
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=standup');
+  await expect(page.getByTestId('bwx-standup')).toBeVisible({ timeout: 30_000 });
+  const section = page.locator('[data-testid="bwx-standup-section"][data-section="work"]');
+  const toggle = section.getByTestId('bwx-standup-section-toggle');
+  if ('false' === (await toggle.getAttribute('aria-expanded'))) {
+    await toggle.click();
+  }
+  const card = section.locator(`[data-testid="bwx-standup-card"][data-subject="${copy}"]`).first();
+  await expect(card.getByTestId('bwx-standup-priority')).toHaveText(/urgent/i, { timeout: 30_000 });
+
+  // The Reminders list shows it; lowered to Low in its panel, the copy follows.
+  await page.close();
+  const list = await admin.context.newPage();
+  await list.goto('/blueworx-forge/#screen=reminders');
+  const row = list.locator('tbody tr', { hasText: title });
+  await expect(row.getByTestId('bwx-reminder-priority-tag')).toHaveText(/urgent/i, { timeout: 30_000 });
+  await row.getByTestId('bwx-reminder-open').click();
+  const task = list.getByTestId('bwx-task');
+  await expect(task.getByTestId('bwx-reminder-priority')).toHaveValue('urgent', { timeout: 30_000 });
+  await task.getByTestId('bwx-reminder-priority').selectOption('low');
+  await list.getByTestId('bwx-save').click();
+  await expect.poll(async () => (await admin.api.get('/reminders')).reminders.find((r) => r.id === reminder.id)?.priority, { timeout: 30_000 }).toBe('low');
+  expect((await admin.api.get(`/work-items/${copy}`)).item.priority).toBe('low');
+
+  await list.close();
+  const again = await me.context.newPage();
+  await again.goto('/blueworx-forge/#screen=mytasks');
+  const after = again.getByTestId('bwx-mytasks-table');
+  await expect(after).toBeVisible({ timeout: 60_000 });
+  await expect(after.locator('tbody tr', { hasText: `Urgent undated ${RUN_ID}` })).toHaveCount(1);
+  await expect(after).not.toContainText(title);
+  await again.close();
+});

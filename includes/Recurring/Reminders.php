@@ -101,6 +101,17 @@ final class Reminders {
 			}
 		}
 
+		// #732. Its priority, a task's four: Normal unless somebody picks another.
+		if ( ! $partial || array_key_exists( 'priority', $input ) ) {
+			$priority = trim( (string) ( $input['priority'] ?? 'normal' ) );
+
+			if ( ! in_array( $priority, Fields::PRIORITIES, true ) ) {
+				$errors['priority'] = 'Pick a priority.';
+			} else {
+				$values['priority'] = $priority;
+			}
+		}
+
 		if ( ! $partial || array_key_exists( 'assignees', $input ) ) {
 			$people = array();
 			$bad    = false;
@@ -201,6 +212,7 @@ final class Reminders {
 		$description = trim( (string) $source['description'] );
 		$starts      = (string) $source['starts_on'];
 		$ends        = '' === (string) $source['ends_on'] ? $starts : (string) $source['ends_on'];
+		$priority    = (string) ( $source['priority'] ?? '' );
 
 		if ( '' === $starts && '' !== $ends ) {
 			$starts = min( '' === $today ? wp_date( 'Y-m-d' ) : $today, $ends );
@@ -213,7 +225,8 @@ final class Reminders {
 			'problem'          => '' === $description ? '<p>' . esc_html( (string) $source['title'] ) . '</p>' : $description,
 			'level'            => 'sub-feature',
 			'work_type'        => 'task',
-			'priority'         => 'normal',
+			// #732. The reminder's own, so an urgent one is urgent for everyone on it.
+			'priority'         => in_array( $priority, Fields::PRIORITIES, true ) ? $priority : 'normal',
 			'planned_start'    => $starts,
 			'planned_due'      => $ends,
 			// Free, like a recurring task: nobody pays for a reminder.
@@ -548,7 +561,7 @@ final class Reminders {
 
 			$updated = Items::update(
 				(string) $item['id'],
-				array_intersect_key( $values, array_flip( array( 'title', 'problem', 'planned_start', 'planned_due' ) ) ),
+				array_intersect_key( $values, array_flip( array( 'title', 'problem', 'priority', 'planned_start', 'planned_due' ) ) ),
 				(int) $item['record_version']
 			);
 

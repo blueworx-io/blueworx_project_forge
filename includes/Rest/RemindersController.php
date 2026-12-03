@@ -455,6 +455,7 @@ final class RemindersController {
 			'client_id'      => (string) $source['client_id'],
 			'title'          => (string) $source['title'],
 			'category'       => '' === (string) $source['category'] ? 'general' : (string) $source['category'],
+			'priority'       => (string) ( $source['priority'] ?? 'normal' ),
 			'description'    => (string) $source['description'],
 			'assignees'      => (array) $source['assignees'],
 			'starts_on'      => (string) $source['starts_on'],

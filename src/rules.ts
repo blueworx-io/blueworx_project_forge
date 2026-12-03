@@ -491,7 +491,7 @@ export const RULES: RuleSection[] = [
         why: 'You can see what waits for you without opening each screen.',
       },
       {
-        what: 'From Up Next to Completed, recurring tasks and reminders included, work only shows on the standup once it is due today or late, or when it is Urgent; then everything about it shows. Blocked work always shows.',
+        what: 'From Up Next to Completed, recurring tasks and reminders included, work only shows on the standup once it is due today or late, or when it is Urgent; then everything about it shows. Blocked work always shows, and an urgent reminder shows as Urgent before its day.',
         why: 'Work that is planned and moving doesn\'t need talking about every morning until its date arrives.',
       },
       {
@@ -601,6 +601,10 @@ export const RULES: RuleSection[] = [
       {
         what: 'Every reminder has a type (General, Campaign, Marketing, Sales, Finance, Deadline or Other, General by default), and its title starts with that type.',
         why: 'Reminders can be told apart and sorted at a glance.',
+      },
+      {
+        what: 'Every reminder has a priority, like a task (Low, Normal, High or Urgent, Normal by default), and each person\'s copy carries it. An urgent reminder is in Today and on the standup straight away, before its first day.',
+        why: 'Some reminders can\'t wait for their day, and urgent should mean the same thing everywhere.',
       },
       {
         what: 'Reminders are free, so they never count against a client\'s support hours.',
@@ -789,7 +793,7 @@ export const RULES: RuleSection[] = [
         why: 'Today should be the day\'s work, not everything in progress.',
       },
       {
-        what: 'An urgent task is in Today on My tasks whatever its date, at the top, for whoever\'s turn it is. A reminder still waits for its first day.',
+        what: 'An urgent task or reminder is in Today on My tasks whatever its date, at the top, for whoever\'s turn it is.',
         why: 'Urgent work should never be sitting under Further out.',
       },
     ],
