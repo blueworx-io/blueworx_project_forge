@@ -285,4 +285,29 @@ final class RemindersTest extends TestCase {
 		self::assertFalse( Reminders::converted( array( $ticked ) ) );
 		self::assertFalse( Reminders::converted( array() ) );
 	}
+
+	// #732. A reminder's priority is a task's: one of the four, Normal unless picked.
+	public function test_priority_defaults_to_normal_and_must_be_one_of_the_four(): void {
+		self::assertSame( 'normal', Reminders::validate( $this->good(), false )['values']['priority'] );
+		self::assertSame( 'urgent', Reminders::validate( array_merge( $this->good(), array( 'priority' => 'urgent' ) ), false )['values']['priority'] );
+		self::assertSame( 'Pick a priority.', Reminders::validate( array_merge( $this->good(), array( 'priority' => 'asap' ) ), false )['errors']['priority'] );
+		self::assertArrayNotHasKey( 'priority', Reminders::validate( array( 'title' => 'x' ), true )['values'] );
+	}
+
+	public function test_a_copy_and_a_converted_task_carry_the_priority(): void {
+		$source = array(
+			'id'          => 'rem_1',
+			'title'       => 'Renew the domain',
+			'description' => '',
+			'starts_on'   => '2026-10-01',
+			'ends_on'     => '',
+			'priority'    => 'high',
+		);
+
+		self::assertSame( 'high', Reminders::values( $source, 'usr_abc123' )['priority'] );
+		self::assertSame( 'high', Reminders::task_values( $source, array( 'usr_abc123' ), '2026-10-01' )['priority'] );
+
+		unset( $source['priority'] );
+		self::assertSame( 'normal', Reminders::values( $source, 'usr_abc123' )['priority'] );
+	}
 }

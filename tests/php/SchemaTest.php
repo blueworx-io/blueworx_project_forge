@@ -189,12 +189,19 @@ final class SchemaTest extends TestCase {
 	}
 
 	/**
+	 * A reminder keeps its priority, Normal for one saved before it had one (#732).
+	 */
+	public function test_a_reminder_has_a_priority_column(): void {
+		$this->assertStringContainsString( "priority varchar(20) NOT NULL DEFAULT 'normal'", Schema::definitions()[ Schema::recurring_table() ] );
+	}
+
+	/**
 	 * The GitHub sync's three tables, and the item's repo column (#680).
 	 */
 	public function test_github_tables_are_defined(): void {
 		$definitions = Schema::definitions();
 
-		$this->assertSame( 58, Schema::VERSION );
+		$this->assertSame( 59, Schema::VERSION );
 		// #681. The outbox, found by what is due and by item.
 		$this->assertArrayHasKey( Schema::github_jobs_table(), $definitions );
 		$this->assertStringContainsString( 'KEY status_run (status, run_after)', $definitions[ Schema::github_jobs_table() ] );
