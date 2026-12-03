@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
-## [2.235.0] - 2026-12-02
+## [2.236.0] - 2026-12-03
 
 ### Added
 
 - Forge now checks that each client site loads, not just its Cloudways server. Every fifteen minutes it visits each active client site's address. A site that gives no answer, times out or returns a 5xx error is flagged on the Servers page, under Sites not loading and on its application, even while its server shows as running. The flag clears by itself when the site loads again, and Check now asks for the flagged sites to be looked at again. Only one site is ever being checked at a time: the scheduled round and Check now go through the same background job (#629).
+
+### Fixed
+
+- On a site that uses plain permalinks, Check now on the Servers page, and other screens that ask for a filtered list such as Capacity, no longer fail with "not found" (#629).
 
 ## [2.234.1] - 2026-11-30
 
