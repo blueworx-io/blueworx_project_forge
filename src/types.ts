@@ -545,6 +545,8 @@ export interface Reminder {
   title: string;
   description: string;
   category: 'general' | 'campaign' | 'marketing' | 'sales' | 'finance' | 'deadline' | 'other';
+  /** #732. A task's priority; an urgent reminder is in Today and on the standup at once. */
+  priority: 'low' | 'normal' | 'high' | 'urgent';
   assignees: string[];
   /** Both dates are optional (#611): '' for none. */
   starts_on: string;

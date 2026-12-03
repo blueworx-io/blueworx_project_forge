@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
+## [2.235.0] - 2026-12-03
+
+### Added
+
+- Reminders now have a priority, like tasks: Low, Normal, High or Urgent. An urgent reminder goes into Today on My tasks and onto the standup straight away, before its first day.
+
 ## [2.234.1] - 2026-11-30
 
 ### Changed

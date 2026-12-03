@@ -14,7 +14,7 @@ use Blueworx\Forge\Tenancy\Agents;
 use Blueworx\Forge\Work\ClientReviewer;
 
 /**
- * #169. The fourteen inclusion rules, worked out from what is true now.
+ * #169. The fifteen inclusion rules, worked out from what is true now.
  *
  * **Nothing is stored on the item, and that is the whole issue.** The obvious
  * implementation puts a flag on a record when it starts needing attention and
@@ -142,12 +142,22 @@ final class Rules {
 	public const UNTRIAGED = 'untriaged';
 
 	/**
+	 * An urgent reminder before its day (#732).
+	 *
+	 * Urgent work is on the standup whatever its date, but a task is there
+	 * because something about it is outstanding. A reminder's copy is ticked
+	 * rather than moved through gates, so before its day nothing else would
+	 * ever bring it up.
+	 */
+	public const URGENT = 'urgent';
+
+	/**
 	 * Days a new piece of work is given before it counts as not triaged (#688).
 	 */
 	public const UNTRIAGED_GRACE_DAYS = 1;
 
 	/**
-	 * The fourteen, in the order a person reads them.
+	 * The fifteen, in the order a person reads them.
 	 *
 	 * Work first, because most days that is the whole answer. Then the two
 	 * queues that are somebody's turn, then what a client is waiting on us for,
@@ -165,6 +175,7 @@ final class Rules {
 		self::AWAITING_REVIEW,
 		self::AWAITING_RELEASE,
 		self::RETURNED,
+		self::URGENT,
 		self::UNTRIAGED,
 		self::STALE,
 		self::REQUEST_WAITING,
@@ -187,12 +198,13 @@ final class Rules {
 		self::AWAITING_REVIEW,
 		self::AWAITING_RELEASE,
 		self::RETURNED,
+		self::URGENT,
 		self::UNTRIAGED,
 		self::STALE,
 	);
 
 	/**
-	 * Whether this is one of the fourteen.
+	 * Whether this is one of the fifteen.
 	 *
 	 * @param string $rule Rule name.
 	 * @return bool
@@ -373,6 +385,11 @@ final class Rules {
 
 		if ( ! $finished && ! $chore && array() !== (array) ( $item['unmet'] ?? array() ) && self::gate_is_news( $stage, $cards ) ) {
 			$cards[] = self::work_card( self::GATE_UNMET, $item, array( 'unmet' => (array) $item['unmet'] ) );
+		}
+
+		// #732. An urgent reminder with nothing else to say is still on the list.
+		if ( array() === $cards && $urgent && ! $finished && Reminders::is_reminder( (string) ( $item['recurring_id'] ?? '' ) ) ) {
+			$cards[] = self::work_card( self::URGENT, $item, array( 'starts' => (string) ( $item['planned_start'] ?? '' ) ) );
 		}
 
 		// Only when nothing else is said about it: a card already on the board
