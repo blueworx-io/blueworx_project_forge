@@ -79,14 +79,24 @@ final class SiteCheck {
 	private const REDIRECTS = 3;
 
 	/**
-	 * How long one job keeps starting visits, in seconds. WordPress holds its
-	 * cron lock for sixty seconds, so a job has to be over inside that: this,
-	 * plus the longest one visit can take (the timeout for the address and for
-	 * each of its redirects, forty seconds), stays under it. What a job leaves
-	 * is picked up by another one-off job, which WordPress runs at the next
-	 * cron trigger, so a round still gets round every site.
+	 * How long after WordPress took its cron lock a job may still start a
+	 * visit, in seconds. The lock lasts sixty seconds from when the cron run
+	 * began, not from when this job did, and the jobs before it in the run may
+	 * have used most of that. So the clock starts at the lock: this, plus the
+	 * longest one visit can take (the timeout for the address and for each of
+	 * its redirects, forty seconds), plus five to save, stays inside it, and no
+	 * second run can start while a job is still visiting. What a job leaves is
+	 * picked up by another one-off job, in a fresh run.
 	 */
 	private const BUDGET = 15;
+
+	/**
+	 * Whether this cron run left sites for another, so one is started once
+	 * this one has ended.
+	 *
+	 * @var bool
+	 */
+	private static bool $carry_on = false;
 
 	/**
 	 * How long a Check now is waited for, in seconds. After that it is taken as
@@ -104,12 +114,14 @@ final class SiteCheck {
 	 * jobs one after another, never side by side. That is all that keeps two
 	 * visits from overlapping, and it is enough: nothing else visits a site or
 	 * saves what a visit found, a request from the screen only asks, and no job
-	 * outlasts the sixty seconds WordPress holds its cron lock for.
+	 * starts a visit that could outlast the sixty seconds WordPress holds its
+	 * cron lock for, counted from when the run took it.
 	 */
 	public static function register(): void {
 		add_filter( 'cron_schedules', array( self::class, 'schedules' ) );
 		add_action( self::HOOK, array( self::class, 'scheduled' ) );
 		add_action( self::HOOK_NOW, array( self::class, 'asked' ) );
+		add_action( 'shutdown', array( self::class, 'carry_on' ) );
 
 		// Not only from the admin: a studio that works in the app alone gets it too.
 		if ( false === wp_next_scheduled( self::HOOK ) ) {
@@ -169,7 +181,10 @@ final class SiteCheck {
 
 		$visited = self::visit_all( $sites, self::pending( $sites ) );
 
-		if ( $visited > 0 && array() !== self::pending( $sites ) && ! self::schedule_now() ) {
+		// A job that visited nothing began too late in its cron run, and a fresh
+		// run will have time. Only when no job could ever visit is no run started,
+		// so it cannot set off one run after another.
+		if ( array() !== self::pending( $sites ) && ! self::schedule_now( $visited > 0 || self::budget() > 0 ) ) {
 			// Not set going: the sites are left for the next round. A Check now that
 			// was waiting on them is no longer waited for, and says so, so it can be
 			// pressed again.
@@ -261,9 +276,10 @@ final class SiteCheck {
 	/**
 	 * Sets the one-off job going.
 	 *
+	 * @param bool $start Start a cron run for it, rather than leave it to the next.
 	 * @return bool Whether one is set going.
 	 */
-	private static function schedule_now(): bool {
+	private static function schedule_now( bool $start = true ): bool {
 		wp_schedule_single_event( time(), self::HOOK_NOW );
 
 		// An identical one already waiting makes scheduling say no, and is as good.
@@ -271,9 +287,61 @@ final class SiteCheck {
 			return false;
 		}
 
-		spawn_cron();
+		if ( ! $start ) {
+			return true;
+		}
+
+		// WordPress starts no cron run from inside one, so from a job the next
+		// run is started once this one has ended and let go of its lock.
+		if ( wp_doing_cron() ) {
+			self::$carry_on = true;
+		} else {
+			spawn_cron();
+		}
 
 		return true;
+	}
+
+	/**
+	 * At the end of a cron run that left sites for another, starts that run.
+	 * WordPress has let go of its lock by now, so wp-cron.php takes it afresh
+	 * and runs the one-off job straight away, not at the next page visit.
+	 */
+	public static function carry_on(): void {
+		if ( ! self::$carry_on ) {
+			return;
+		}
+
+		self::$carry_on = false;
+
+		wp_remote_post(
+			site_url( 'wp-cron.php' ),
+			array(
+				'timeout'   => 0.01,
+				'blocking'  => false,
+				// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter, the one spawn_cron() asks for the same call.
+				'sslverify' => apply_filters( 'https_local_ssl_verify', false ),
+			)
+		);
+	}
+
+	/**
+	 * How long after the cron lock was taken a visit may still start, in
+	 * seconds; a filter, so a test can end a job early.
+	 */
+	private static function budget(): int {
+		return (int) apply_filters( 'bwx_forge_site_check_budget', self::BUDGET );
+	}
+
+	/**
+	 * When the cron lock this job runs under was taken: the run's own key,
+	 * which is the time WordPress set the lock. A job run any other way, such
+	 * as from WP-CLI, counts from now.
+	 */
+	private static function lock_taken(): float {
+		global $doing_wp_cron;
+
+		return is_numeric( $doing_wp_cron ?? null ) ? (float) $doing_wp_cron : microtime( true );
 	}
 
 	/**
@@ -330,7 +398,7 @@ final class SiteCheck {
 	 * @return int How many were visited.
 	 */
 	private static function visit_all( array $sites, array $ids ): int {
-		$started = time();
+		$started = self::lock_taken();
 		$count   = 0;
 		$stored  = self::stored();
 
@@ -344,7 +412,7 @@ final class SiteCheck {
 
 		foreach ( $ids as $id ) {
 			// Asked each time round, so a test can stop a job after one visit without waiting.
-			if ( time() - $started >= (int) apply_filters( 'bwx_forge_site_check_budget', self::BUDGET ) ) {
+			if ( microtime( true ) - $started >= self::budget() ) {
 				break;
 			}
 

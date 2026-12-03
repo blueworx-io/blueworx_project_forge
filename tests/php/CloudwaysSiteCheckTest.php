@@ -45,9 +45,15 @@ final class CloudwaysSiteCheckTest extends TestCase {
 			$GLOBALS['bwx_forge_test_options'][ SiteCheck::COUNT ],
 			$GLOBALS['bwx_forge_test_options'][ SiteCheck::ROUND ],
 			$GLOBALS['bwx_forge_test_filters'],
-			$GLOBALS['bwx_forge_test_schedule_fails']
+			$GLOBALS['bwx_forge_test_schedule_fails'],
+			$GLOBALS['bwx_forge_test_doing_cron'],
+			$GLOBALS['doing_wp_cron']
 		);
 		unset( $GLOBALS['bwx_forge_test_options'][ SiteCheck::OPTION ] );
+
+		// Nothing left over from another test's cron run.
+		SiteCheck::carry_on();
+		$GLOBALS['bwx_forge_test_http_requests'] = array();
 	}
 
 	/**
@@ -337,6 +343,81 @@ final class CloudwaysSiteCheckTest extends TestCase {
 		SiteCheck::scheduled( $sites );
 
 		$this->assertFalse( SiteCheck::failed() );
+	}
+
+	public function test_a_job_starts_no_visit_once_the_cron_run_it_is_part_of_has_used_its_time(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+		$GLOBALS['bwx_forge_test_single_events'] = array();
+		$GLOBALS['bwx_forge_test_spawned']       = 0;
+
+		// The jobs before this one in the run took most of WordPress's sixty-second
+		// lock: a visit started now could outlast it, and a second run could start
+		// a job beside this one.
+		$GLOBALS['bwx_forge_test_doing_cron'] = true;
+		$GLOBALS['doing_wp_cron']             = sprintf( '%.22F', microtime( true ) - 50 );
+
+		SiteCheck::asked( $sites );
+
+		$this->assertSame( array(), $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertTrue( SiteCheck::checking( $sites ) );
+
+		// Handed on to a fresh run, started once this one ends.
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_single_events'] );
+		SiteCheck::carry_on();
+		$this->assertSame( 'https://forge.test/wp-cron.php', $GLOBALS['bwx_forge_test_http_requests'][0]['url'] );
+		$GLOBALS['bwx_forge_test_http_requests'] = array();
+
+		// The fresh run took its lock just now, so its job visits.
+		$GLOBALS['doing_wp_cron'] = sprintf( '%.22F', microtime( true ) );
+		$this->site_says( 200 );
+		$this->site_says( 200 );
+		SiteCheck::asked( $sites );
+
+		$this->assertCount( 2, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertFalse( SiteCheck::checking( $sites ) );
+	}
+
+	public function test_a_cron_job_that_leaves_sites_starts_a_fresh_run_once_it_has_ended(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		$calls = 0;
+
+		// Time is up after the first visit.
+		$GLOBALS['bwx_forge_test_filters']['bwx_forge_site_check_budget'] = static function ( $budget ) use ( &$calls ) {
+			return 0 === $calls++ ? $budget : -1;
+		};
+		$GLOBALS['bwx_forge_test_doing_cron'] = true;
+		$GLOBALS['bwx_forge_test_spawned']    = 0;
+		$this->site_says( 200 );
+
+		SiteCheck::scheduled( $sites );
+
+		// WordPress refuses to start a run from inside one, so it is not asked to.
+		$this->assertSame( 0, $GLOBALS['bwx_forge_test_spawned'] );
+		$this->assertCount( 1, $GLOBALS['bwx_forge_test_http_requests'] );
+
+		// Once the run has ended and let go of its lock, wp-cron.php is called afresh, once.
+		SiteCheck::carry_on();
+		SiteCheck::carry_on();
+
+		$this->assertCount( 2, $GLOBALS['bwx_forge_test_http_requests'] );
+		$this->assertSame( 'https://forge.test/wp-cron.php', $GLOBALS['bwx_forge_test_http_requests'][1]['url'] );
+		$this->assertFalse( $GLOBALS['bwx_forge_test_http_requests'][1]['args']['blocking'] );
+	}
+
+	public function test_a_job_that_could_never_visit_starts_no_run_after_run(): void {
+		$sites = $this->two_flagged_and_one_loading();
+		SiteCheck::ask( $sites );
+
+		$GLOBALS['bwx_forge_test_filters']['bwx_forge_site_check_budget'] = static function () {
+			return 0;
+		};
+		$GLOBALS['bwx_forge_test_doing_cron'] = true;
+
+		SiteCheck::asked( $sites );
+		SiteCheck::carry_on();
+
+		$this->assertSame( array(), $GLOBALS['bwx_forge_test_http_requests'] );
 	}
 
 	public function test_the_scheduled_job_saves_each_site_as_it_is_visited_and_forgets_none_it_still_has(): void {

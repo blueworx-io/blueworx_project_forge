@@ -781,6 +781,26 @@ function spawn_cron(): void {
 }
 
 /**
+ * Stub. Whether this is a cron run; a test says so with
+ * $GLOBALS['bwx_forge_test_doing_cron'] (#629).
+ *
+ * @return bool
+ */
+function wp_doing_cron(): bool {
+	return ! empty( $GLOBALS['bwx_forge_test_doing_cron'] );
+}
+
+/**
+ * Stub. Where a file of this site's WordPress is.
+ *
+ * @param string $path Path.
+ * @return string
+ */
+function site_url( string $path = '' ): string {
+	return 'https://forge.test/' . ltrim( $path, '/' );
+}
+
+/**
  * Stub. The safe read (#629), drawing on the same queue as the rest.
  *
  * @param string               $url  Request URL.
