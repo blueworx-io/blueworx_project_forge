@@ -90,12 +90,6 @@ commits and pull requests.
 - The weeks view no longer drops work that is inside the six weeks ahead or two weeks back just because it falls in a part-week at the edge: the week at each end is drawn whole, and work past the six weeks ahead or two weeks back is not drawn in either view, so Days and Weeks agree on what is shown.
 - Work the Schedule does not draw because it is outside the weeks says so with its year, and still says Overdue when it is unfinished and past due.
 
-## [2.231.2] - 2026-11-26
-
-### Fixed
-
-- A client site no longer marks its saved copy as taken out of every page's load when it could not confirm that. It tries again on the next page instead.
-
 ## [2.231.1] - 2026-11-26
 
 ### Fixed
