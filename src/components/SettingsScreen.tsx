@@ -226,21 +226,45 @@ function useRunnerKey( wanted: boolean ) {
   // Counts the starts and ends of changes made here, so a read that overlapped
   // one is dropped rather than landed over it.
   const changes = useRef( 0 );
+  // How many reads are under way. While any is, and when the last one failed,
+  // the buttons are away: what they would act on is not known to be true.
+  const reads = useRef( 0 );
+  const [ reading, setReading ] = useState( false );
 
-  useEffect( () => {
-    if ( ! wanted ) {
-      return;
-    }
-
+  async function read() {
     const before = changes.current;
 
-    void api< RunnerKeyStatus >( '/runner/key', { cache: 'fresh' } )
-      .then( ( fresh ) => {
-        if ( before === changes.current && 0 === before % 2 ) {
-          setStatus( fresh );
+    reads.current += 1;
+    setReading( true );
+
+    try {
+      const fresh = await api< RunnerKeyStatus >( '/runner/key', { cache: 'fresh' } );
+
+      if ( before === changes.current && 0 === before % 2 ) {
+        setStatus( fresh );
+        setNotice( '' );
+
+        // A key removed elsewhere is no use to copy.
+        if ( ! fresh.exists ) {
+          setShown( '' );
         }
-      } )
-      .catch( ( error ) => setNotice( messageFor( error, 'The runner key could not be read.' ) ) );
+      }
+    } catch ( error ) {
+      if ( before === changes.current && 0 === before % 2 ) {
+        setStatus( null );
+        setNotice( messageFor( error, 'The runner key could not be read.' ) );
+      }
+    } finally {
+      reads.current -= 1;
+      setReading( 0 < reads.current );
+    }
+  }
+
+  useEffect( () => {
+    if ( wanted ) {
+      // One microtask on, so the read's own state changes are not made inside the effect itself.
+      void Promise.resolve().then( read );
+    }
   }, [ wanted ] );
 
   async function change( method: 'POST' | 'PATCH' | 'DELETE', body?: unknown, ask?: string ) {
@@ -265,11 +289,12 @@ function useRunnerKey( wanted: boolean ) {
     }
   }
 
-  return { status, shown, busy, notice, change };
+  return { status, shown, busy, reading, notice, change, read };
 }
 
 function RunnerKeySection( { runner }: { runner: ReturnType< typeof useRunnerKey > } ) {
-  const { status, shown, busy, notice, change } = runner;
+  const { status, shown, busy: changing, reading, notice, change, read } = runner;
+  const busy = changing || reading;
   const exists = status?.exists ?? false;
   const used = status && 0 < status.last_used_at ? `Last used ${ whenOf( status.last_used_at ) }.` : 'Not used yet.';
 
@@ -304,6 +329,14 @@ function RunnerKeySection( { runner }: { runner: ReturnType< typeof useRunnerKey
           <p className="bwx-notice" role="status" data-testid="bwx-runner-key-notice">
             { notice }
           </p>
+        ) }
+
+        { ! status && ! reading && (
+          <div className="bwx-moves">
+            <Button size="sm" variant="secondary" data-testid="bwx-runner-key-reread" onClick={ () => void read() }>
+              Try again
+            </Button>
+          </div>
         ) }
 
         { status && (

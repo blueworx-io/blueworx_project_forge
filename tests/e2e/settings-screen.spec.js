@@ -308,3 +308,48 @@ test('Connections reads the runner key again on return, and Back leaves Settings
 
   await admin.context.close();
 });
+
+test('the runner key buttons wait for a read, and a key removed elsewhere is no longer offered to copy', async ({ browser, baseURL }) => {
+  const admin = await Forge.signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  await admin.api.del('/runner/key');
+  const page = await admin.context.newPage();
+  await page.goto('/blueworx-forge/#screen=settings');
+  await expect(page.getByTestId('bwx-runner-key-status')).toContainText('There is no runner key yet.', { timeout: 60_000 });
+  await page.getByTestId('bwx-runner-key-make').click();
+  await expect(page.getByTestId('bwx-runner-key-shown')).toBeVisible({ timeout: 60_000 });
+
+  // Removed in another tab: back on Connections, there is nothing to copy.
+  await page.getByTestId('bwx-settings-tab-updates').click();
+  await admin.api.del('/runner/key');
+  await page.getByTestId('bwx-settings-tab-connections').click();
+  await expect(page.getByTestId('bwx-runner-key-status')).toContainText('There is no runner key yet.', { timeout: 60_000 });
+  await expect(page.getByTestId('bwx-runner-key-shown')).toHaveCount(0);
+
+  // A slow read: the button stays disabled until the key's state is known.
+  await page.getByTestId('bwx-settings-tab-updates').click();
+  await admin.api.post('/runner/key', {});
+  await page.route('**/runner/key*', async (route) => {
+    if (route.request().method() === 'GET') {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    await route.continue();
+  });
+  await page.getByTestId('bwx-settings-tab-connections').click();
+  await expect(page.getByTestId('bwx-runner-key-make')).toHaveCount(0);
+  await expect(page.getByTestId('bwx-runner-key-status')).toContainText('Not used yet', { timeout: 60_000 });
+  await page.unroute('**/runner/key*');
+
+  // A failed read hides the buttons and offers a retry, and the retry clears the error.
+  await page.getByTestId('bwx-settings-tab-updates').click();
+  await page.route('**/runner/key*', (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
+  await page.getByTestId('bwx-settings-tab-connections').click();
+  await expect(page.getByTestId('bwx-runner-key-notice')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('bwx-runner-key-replace')).toHaveCount(0);
+  await page.unroute('**/runner/key*');
+  await page.getByTestId('bwx-runner-key-reread').click();
+  await expect(page.getByTestId('bwx-runner-key-status')).toContainText('Not used yet', { timeout: 60_000 });
+  await expect(page.getByTestId('bwx-runner-key-notice')).toHaveCount(0);
+
+  await admin.api.del('/runner/key');
+  await admin.context.close();
+});
