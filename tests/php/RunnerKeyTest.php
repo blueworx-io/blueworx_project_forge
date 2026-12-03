@@ -97,6 +97,28 @@ final class RunnerKeyTest extends TestCase {
 	}
 
 	/**
+	 * Each key has an id of its own, so Settings can tell whether a key it is
+	 * showing is still the site's. A new key gets a new id; the id says
+	 * nothing about the key.
+	 */
+	public function test_each_key_has_its_own_id(): void {
+		$this->assertSame( '', RunnerKey::status()['id'] );
+
+		$key   = RunnerKey::make( 7 );
+		$first = RunnerKey::status()['id'];
+
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{16}$/', $first );
+		$this->assertStringNotContainsString( $first, $key );
+		$this->assertStringNotContainsString( $first, hash( 'sha256', $key ) );
+
+		RunnerKey::set_enabled( false );
+		$this->assertSame( $first, RunnerKey::status()['id'], 'turning it off keeps the same key' );
+
+		RunnerKey::make( 7 );
+		$this->assertNotSame( $first, RunnerKey::status()['id'] );
+	}
+
+	/**
 	 * A key turned off is refused, and works again once turned back on.
 	 */
 	public function test_a_turned_off_key_is_refused(): void {

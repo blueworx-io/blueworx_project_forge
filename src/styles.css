@@ -4941,3 +4941,20 @@ select.bwx-select,
   overflow-wrap: anywhere;
   border-radius: var( --radius-card, 16px );
 }
+/* #655. Settings is one set of tabs, one section showing at a time. */
+.bwx-settings-tabs {
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 0;
+  border-bottom: 1px solid var( --border-hairline );
+}
+.bwx-settings-panel {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+/* The open panel can take focus from its tab, so a keyboard user reads it from the top. */
+.bwx-settings-panel:focus-visible {
+  outline: none;
+  box-shadow: var( --focus-ring );
+}
