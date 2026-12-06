@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
+
+## [2.239.2] - 2026-12-06
+
+### Fixed
+
+- The Up next list no longer takes minutes to load. For each card it asked the database again who was free over that card's own days, what support hours the site had and who the over-booked people were, so a few hundred cards at Up next made thousands of queries and tied up the shared server. It now reads those once for the whole list. The same cards are listed, and each says the same about whether it is ready to move (#730).
+
 ## [2.239.1] - 2026-12-03
 
 ### Fixed

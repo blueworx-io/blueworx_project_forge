@@ -55,6 +55,22 @@ final class ListMemo {
 	private static $revision = 0;
 
 	/**
+	 * The stretches of calendar the list's cards are weighed over (#730), each
+	 * as [from, to], so one read of everybody's commitments and hours answers
+	 * for every card inside it.
+	 *
+	 * @var array<int, array{0: string, 1: string}>
+	 */
+	private static $reaches = array();
+
+	/**
+	 * The people those cards put in their seats (#730), by id.
+	 *
+	 * @var array<string, bool>
+	 */
+	private static $people = array();
+
+	/**
 	 * Starts keeping reads, for the rest of this request.
 	 */
 	public static function start(): void {
@@ -62,6 +78,8 @@ final class ListMemo {
 		self::$kept     = array();
 		self::$covered  = array();
 		self::$revision = 0;
+		self::$reaches  = array();
+		self::$people   = array();
 	}
 
 	/**
@@ -72,6 +90,79 @@ final class ListMemo {
 		self::$kept     = array();
 		self::$covered  = array();
 		self::$revision = 0;
+		self::$reaches  = array();
+		self::$people   = array();
+	}
+
+	/**
+	 * Says over which days, and for which people, the list's cards are weighed
+	 * for capacity (#730), so a read of commitments and availability is made
+	 * once for a stretch of days rather than once for each card's own days.
+	 * Does nothing when no list is being drawn.
+	 *
+	 * @param array<int, array{0: string, 1: string}> $reaches Stretches of days, each [from, to].
+	 * @param array<int, string>                      $people  Person ids.
+	 */
+	public static function reach( array $reaches, array $people ): void {
+		if ( ! self::$on ) {
+			return;
+		}
+
+		self::$reaches = $reaches;
+
+		foreach ( $people as $person ) {
+			self::$people[ (string) $person ] = true;
+		}
+	}
+
+	/**
+	 * The announced stretch of days that holds a window, if there is one.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array{0: string, 1: string}|null
+	 */
+	public static function reach_of( string $from, string $to ): ?array {
+		if ( ! self::$on ) {
+			return null;
+		}
+
+		foreach ( self::$reaches as $reach ) {
+			if ( $reach[0] <= $from && $to <= $reach[1] ) {
+				return $reach;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether every one of these people was announced with the list's cards.
+	 *
+	 * @param array<int, string> $ids Person ids.
+	 * @return bool
+	 */
+	public static function knows_people( array $ids ): bool {
+		if ( ! self::$on ) {
+			return false;
+		}
+
+		foreach ( $ids as $id ) {
+			if ( ! isset( self::$people[ (string) $id ] ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * The people announced with the list's cards.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function people(): array {
+		return array_map( 'strval', array_keys( self::$people ) );
 	}
 
 	/**

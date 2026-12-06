@@ -180,6 +180,14 @@ final class WorkLedger {
 	 * @return array<int, array<string, mixed>>
 	 */
 	private static function entries( string $item_id ): array {
+		// #730. On a list, the cards it checks have their entries read together,
+		// not one card at a time.
+		if ( ListMemo::covers( $item_id ) ) {
+			$among = ListMemo::remember( ListMemo::key_for_covered( 'ledger' ), static fn(): array => Ledger::for_sources( WorkHours::SOURCE, ListMemo::covered() ) );
+
+			return $among[ $item_id ] ?? array();
+		}
+
 		return Ledger::for_source( WorkHours::SOURCE, $item_id );
 	}
 }

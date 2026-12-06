@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 namespace Blueworx\Forge\Standup;
 
+use Blueworx\Forge\Capacity\Impact;
 use Blueworx\Forge\Capacity\Position;
 use Blueworx\Forge\Cloudways\Status as Servers;
 use Blueworx\Forge\Notifications\Register;
@@ -129,6 +130,10 @@ final class Board {
 		// #712. The cards checked below, whose evidence and open questions are
 		// read in one go and for these cards only.
 		ListMemo::cover( array_column( $open, 'id' ) );
+
+		// #730. And the days they are weighed for capacity over, so everybody's
+		// commitments and hours behind all of them are read once.
+		Impact::announce( $open );
 
 		foreach ( $open as $item ) {
 			$item['unmet'] = self::unmet( $item, $records[ (string) $item['id'] ] ?? array() );
