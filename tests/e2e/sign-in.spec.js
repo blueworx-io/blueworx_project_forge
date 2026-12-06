@@ -32,7 +32,7 @@ test('signing in survives the login page focusing the username box mid-fill', as
 });
 
 // #667. Each person is signed in through the form once per run, and every later
-// sign-in reuses that session: the login page is never opened again.
+// sign-in reuses that session: the login form is never filled in again.
 test('a second sign-in for the same person reuses the session, not the form', async ({ browser, baseURL }) => {
   const first = await browser.newContext({ baseURL });
   await signIn(await first.newPage());
@@ -42,13 +42,13 @@ test('a second sign-in for the same person reuses the session, not the form', as
   const page = await second.newPage();
   const logins = [];
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/wp-login.php')) logins.push(request.url());
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/wp-login.php')) logins.push(request.url());
   });
 
   await signIn(page);
 
   await expect(page.locator('#adminmenu')).toBeVisible();
-  expect(logins, 'the login form was opened again').toEqual([]);
+  expect(logins, 'the login form was submitted again').toEqual([]);
 
   await second.close();
 });

@@ -4,7 +4,7 @@
 // same session is handed to every later browser context that asks for them
 // (#667). A login through the form is a page load, a password check and a
 // redirect, and a suite signs in several hundred times; with the session
-// already held, only the admin screen a login lands on is left to load.
+// already held, only the screen a login lands on is left to load.
 //
 // WordPress's login page focuses and selects the username box 200ms after it
 // starts loading. Playwright fills a box in two steps — focus it, then type —
@@ -23,15 +23,17 @@ const ADMIN_PASS = process.env.WP_ADMIN_PASS ?? 'admin';
 const sessions = new Map();
 
 /**
- * Which WordPress a sign-in is for. A browser context's baseURL cannot be read
- * back, and the pair suite signs the same admin in to two sites on one host,
- * so the site is asked: one request for a small static file, far cheaper than
- * the login it may save.
+ * Which WordPress a sign-in is for, as its address and path. A browser
+ * context's baseURL cannot be read back, and the pair suite signs the same
+ * admin in to two sites on one host, so the site is asked: one request for a
+ * small static file, far cheaper than the login it may save.
  */
 async function siteOf(context, site) {
-  const response = await context.request.head(`${site}/wp-includes/images/blank.gif`);
+  const file = '/wp-includes/images/blank.gif';
+  const response = await context.request.head(`${site}${file}`);
+  const url = new URL(response.url());
 
-  return new URL(response.url()).origin;
+  return url.origin + url.pathname.slice(0, -file.length);
 }
 
 /**
@@ -56,8 +58,14 @@ export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = 
     const nonce = await context.request.get(`${site}/wp-admin/admin-ajax.php?action=rest-nonce`);
 
     if (nonce.ok() && (await nonce.text()).trim() !== '0') {
-      await page.goto(held.landing);
-      return;
+      // Where their first login landed, unless it now turns them away (a
+      // Manager who has lost the role is refused Forge): then the form says
+      // where a login lands them today.
+      const landed = await page.goto(held.landing);
+
+      if (landed && landed.status() < 400) {
+        return;
+      }
     }
 
     sessions.delete(key);
