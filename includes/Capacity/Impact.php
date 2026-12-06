@@ -158,10 +158,12 @@ final class Impact {
 		sort( $people );
 
 		// #702. Read once per list for cards on the same days, not once per card.
+		// #730. Unless the list already shares the reads behind those days: then
+		// each card's workload is worked out and let go, not kept card by card.
 		return self::named(
 			self::assess(
 				$proposed,
-				ListMemo::remember( "commitments|{$from}|{$to}", static fn(): array => Commitments::live( $from, $to ) ),
+				ListMemo::remember_unless_shared( "commitments|{$from}|{$to}", $from, $to, static fn(): array => Commitments::live( $from, $to ) ),
 				ListMemo::remember( 'availability|' . implode( ',', $people ) . "|{$from}|{$to}", static fn(): array => Availability::for_people( $user_ids, $from, $to ) ),
 				$from,
 				$to

@@ -231,6 +231,25 @@ final class ListMemo {
 	}
 
 	/**
+	 * Something worked out for one card's own days, kept for the list only
+	 * when no stretch of days was announced to hold them (#730).
+	 *
+	 * Inside an announced stretch the reads behind it are already shared, so
+	 * working it out again costs no query. Keeping it would hold the same days
+	 * once for every card that overlaps them, which on a long list ran out of
+	 * memory.
+	 *
+	 * @param string   $key  What is being worked out, and for what.
+	 * @param string   $from YYYY-MM-DD, inclusive.
+	 * @param string   $to   YYYY-MM-DD, inclusive.
+	 * @param callable $work Works it out.
+	 * @return mixed
+	 */
+	public static function remember_unless_shared( string $key, string $from, string $to, callable $work ) {
+		return null === self::reach_of( $from, $to ) ? self::remember( $key, $work ) : $work();
+	}
+
+	/**
 	 * A read, once per list.
 	 *
 	 * @param string   $key  What is being read, and for what.

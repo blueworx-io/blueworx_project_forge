@@ -148,6 +148,43 @@ final class UpNextSharedReadTest extends TestCase {
 		$this->assertSame( 1, $db->reads );
 	}
 
+	public function test_a_cards_own_workload_is_not_kept_when_the_list_shares_the_reads_behind_it(): void {
+		$made = 0;
+		$work = static function () use ( &$made ): array {
+			++$made;
+
+			return array_fill( 0, 1000, array( 'hours' => 1 ) );
+		};
+
+		ListMemo::start();
+		ListMemo::reach( array( array( '2027-01-01', '2027-03-31' ) ), array( '3' ) );
+
+		ListMemo::remember_unless_shared( 'commitments|2027-01-10|2027-01-20', '2027-01-10', '2027-01-20', $work );
+		ListMemo::remember_unless_shared( 'commitments|2027-01-10|2027-01-20', '2027-01-10', '2027-01-20', $work );
+
+		// The reads behind it are shared, so working it out again costs no
+		// query. Kept for every card, overlapping cards held the same days'
+		// schedules many times over and ran the server out of memory.
+		$this->assertSame( 2, $made );
+	}
+
+	public function test_a_cards_own_workload_is_still_kept_when_nothing_is_shared_for_its_days(): void {
+		$made = 0;
+		$work = static function () use ( &$made ): array {
+			++$made;
+
+			return array();
+		};
+
+		ListMemo::start();
+		ListMemo::reach( array( array( '2027-01-01', '2027-03-31' ) ), array( '3' ) );
+
+		ListMemo::remember_unless_shared( 'commitments|2028-01-10|2028-01-20', '2028-01-10', '2028-01-20', $work );
+		ListMemo::remember_unless_shared( 'commitments|2028-01-10|2028-01-20', '2028-01-10', '2028-01-20', $work );
+
+		$this->assertSame( 1, $made );
+	}
+
 	public function test_without_a_list_every_read_goes_to_the_database(): void {
 		$db = $this->database( array() );
 
