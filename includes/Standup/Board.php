@@ -12,6 +12,7 @@ namespace Blueworx\Forge\Standup;
 use Blueworx\Forge\Capacity\Impact;
 use Blueworx\Forge\Capacity\Position;
 use Blueworx\Forge\Cloudways\Status as Servers;
+use Blueworx\Forge\Commerce\WorkLedger;
 use Blueworx\Forge\Notifications\Register;
 use Blueworx\Forge\Onboarding\Steps;
 use Blueworx\Forge\Tenancy\Clients;
@@ -132,8 +133,10 @@ final class Board {
 		ListMemo::cover( array_column( $open, 'id' ) );
 
 		// #730. And the days they are weighed for capacity over, so everybody's
-		// commitments and hours behind all of them are read once.
+		// commitments and hours behind all of them are read once, and which of
+		// them check support hours, so their ledger entries are read together.
 		Impact::announce( $open );
+		WorkLedger::announce( $open );
 
 		foreach ( $open as $item ) {
 			$item['unmet'] = self::unmet( $item, $records[ (string) $item['id'] ] ?? array() );

@@ -608,8 +608,10 @@ final class WorkItemsController {
 		ListMemo::cover( $open );
 
 		// #730. And the days they are weighed for capacity over, so everybody's
-		// commitments and hours behind all of them are read once.
+		// commitments and hours behind all of them are read once, and which of
+		// them check support hours, so their ledger entries are read together.
 		Impact::announce( array_merge( ...array_values( $shown ) ) );
+		WorkLedger::announce( array_merge( ...array_values( $shown ) ) );
 
 		// #709. What each item waits on, when it was released and its gate
 		// records, for every site in one read each rather than one per site.
@@ -751,8 +753,10 @@ final class WorkItemsController {
 		$shown   = Items::on_sites( array( $site_id ), $narrow )[ $site_id ] ?? array();
 
 		// #730. The days the cards are weighed for capacity over, so everybody's
-		// commitments and hours behind all of them are read once.
+		// commitments and hours behind all of them are read once, and which of
+		// them check support hours, so their ledger entries are read together.
 		Impact::announce( $shown );
+		WorkLedger::announce( $shown );
 
 		$filters = Filters::sanitise( (array) $request->get_params() );
 		$items   = Filters::apply(

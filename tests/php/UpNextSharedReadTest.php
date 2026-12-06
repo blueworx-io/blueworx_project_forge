@@ -7,6 +7,7 @@
 
 declare( strict_types = 1 );
 
+use Blueworx\Forge\Commerce\WorkLedger;
 use Blueworx\Forge\Meetings\Series;
 use Blueworx\Forge\Recurring\Sources;
 use Blueworx\Forge\Work\ListMemo;
@@ -194,6 +195,50 @@ final class UpNextSharedReadTest extends TestCase {
 		ListMemo::remember_unless_shared( 'commitments|2028-01-10|2028-01-20', '2028-01-10', '2028-01-20', $work );
 
 		$this->assertSame( 1, $made );
+	}
+
+	public function test_ledger_entries_are_read_together_only_for_cards_that_check_support_hours(): void {
+		$db = new class() extends BWX_Forge_Test_Wpdb {
+
+			/**
+			 * Queries made.
+			 *
+			 * @var array<int, string>
+			 */
+			public array $queries = array();
+
+			/**
+			 * @param string $query  Query.
+			 * @param string $output Output type.
+			 * @return array<int, array<string, mixed>>
+			 */
+			public function get_results( string $query, $output = 'ARRAY_A' ): array {
+				$this->queries[] = $query;
+
+				return array();
+			}
+		};
+
+		$GLOBALS['wpdb'] = $db;
+
+		$card = static fn( string $id, string $stage ): array => array(
+			'id'               => $id,
+			'stage'            => $stage,
+			'work_type'        => 'feature',
+			'commercial_class' => 'chargeable',
+			'hours_primary'    => 2,
+		);
+
+		ListMemo::start();
+		WorkLedger::announce( array( $card( 'next-1', 'up-next' ), $card( 'next-2', 'up-next' ), $card( 'shipped', 'released' ) ) );
+
+		$entries = new ReflectionMethod( WorkLedger::class, 'entries' );
+		$entries->invoke( null, 'next-1' );
+		$entries->invoke( null, 'next-2' );
+
+		$this->assertCount( 1, $db->queries, 'the two cards share one read' );
+		$this->assertStringContainsString( 'next-2', $db->queries[0] );
+		$this->assertStringNotContainsString( 'shipped', $db->queries[0], 'released work never asks about support hours' );
 	}
 
 	public function test_without_a_list_every_read_goes_to_the_database(): void {

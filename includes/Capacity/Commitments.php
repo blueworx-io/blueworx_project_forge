@@ -35,6 +35,21 @@ use Blueworx\Forge\Work\Stages;
 final class Commitments {
 
 	/**
+	 * The columns a capacity read fetches (#730): every one but the long text a
+	 * brief is written in, which no capacity rule reads. A read for a list can
+	 * cover months of every client's work, and the briefs, checklists and links
+	 * of all of it would otherwise be held in memory at once. Assignees is the
+	 * one text column kept: a chore's hours are its assignees'.
+	 */
+	private const COLUMNS = 'id, client_site_id, client_id, parent_id, review_of, level, work_type, title, assignees, hours_each,'
+		. ' stage, prior_stage, blocked_at, blocked_elapsed, blocked_on_client, terminal_outcome, duplicate_of, archived, review_attempt,'
+		. ' primary_user_id, designer_id, reviewer_id, deliverer_id, reviewer_substitute_id, deliverer_substitute_id, cycle,'
+		. ' self_reviewed, override_used, override_reason, capacity_override_used, capacity_override_reason, commercial_class,'
+		. ' delivered_by_forge, priority, design_target, planned_start, planned_due, review_target, release_target, remaining_estimate,'
+		. ' hours_primary, hours_designer, hours_review, hours_delivery, release_method, release_destination, recurring_id, github_repo,'
+		. ' client_confirmed_at, client_confirmed_by, created_at, updated_at, created_by, record_version';
+
+	/**
 	 * Every allocation across every client overlapping a window.
 	 *
 	 * Deliberately unscoped. The stages and the window do the narrowing, which
@@ -133,9 +148,10 @@ final class Commitments {
 		global $wpdb;
 
 		// Finished work too (#384): the time was used, so it stays on its days.
-		$table  = Schema::work_items_table();
-		$stages = array_merge( Allocations::COMMITTING, array( Stages::BLOCKED ), Allocations::FINISHED );
-		$slots  = implode( ', ', array_fill( 0, count( $stages ), '%s' ) );
+		$table   = Schema::work_items_table();
+		$columns = self::COLUMNS;
+		$stages  = array_merge( Allocations::COMMITTING, array( Stages::BLOCKED ), Allocations::FINISHED );
+		$slots   = implode( ', ', array_fill( 0, count( $stages ), '%s' ) );
 
 		$values = $stages;
 
@@ -170,7 +186,7 @@ final class Commitments {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Table name and stage list are this class's own literals; the placeholders are counted above.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table}
+				"SELECT {$columns} FROM {$table}
 				WHERE archived = 0
 				AND terminal_outcome = ''
 				AND stage IN ({$slots})

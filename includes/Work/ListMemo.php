@@ -84,6 +84,51 @@ final class ListMemo {
 	private static $recent = array();
 
 	/**
+	 * The cards whose next move checks support hours (#730), by id.
+	 *
+	 * @var array<string, bool>
+	 */
+	private static $charged = array();
+
+	/**
+	 * Says which of the list's cards will check support hours, so their ledger
+	 * entries are read together (#730). Does nothing when no list is being
+	 * drawn.
+	 *
+	 * @param array<int, string> $ids Item ids.
+	 */
+	public static function charge( array $ids ): void {
+		if ( ! self::$on ) {
+			return;
+		}
+
+		foreach ( $ids as $id ) {
+			if ( '' !== (string) $id ) {
+				self::$charged[ (string) $id ] = true;
+			}
+		}
+	}
+
+	/**
+	 * Whether a card was said to check support hours.
+	 *
+	 * @param string $id Item id.
+	 * @return bool
+	 */
+	public static function is_charged( string $id ): bool {
+		return self::$on && isset( self::$charged[ $id ] );
+	}
+
+	/**
+	 * The ids of the cards that check support hours.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function charged(): array {
+		return array_map( 'strval', array_keys( self::$charged ) );
+	}
+
+	/**
 	 * Starts keeping reads, for the rest of this request.
 	 */
 	public static function start(): void {
@@ -94,6 +139,7 @@ final class ListMemo {
 		self::$reaches  = array();
 		self::$people   = array();
 		self::$recent   = array();
+		self::$charged  = array();
 	}
 
 	/**
@@ -107,6 +153,7 @@ final class ListMemo {
 		self::$reaches  = array();
 		self::$people   = array();
 		self::$recent   = array();
+		self::$charged  = array();
 	}
 
 	/**

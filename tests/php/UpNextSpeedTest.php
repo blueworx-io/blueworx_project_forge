@@ -102,6 +102,69 @@ final class UpNextSpeedTest extends TestCase {
 		$this->assertSame( array(), Commitments::for_window( $kept, '2027-03-01', '2027-03-31' ) );
 	}
 
+	public function test_only_cards_whose_next_move_checks_capacity_set_the_days_a_list_reads(): void {
+		$card = static fn( string $id, string $stage, string $from, string $to ): array => array(
+			'id'            => $id,
+			'stage'         => $stage,
+			'work_type'     => 'feature',
+			'hours_each'    => 1,
+			'assignees'     => array( '3' ),
+			'planned_start' => $from,
+			'planned_due'   => $to,
+		);
+
+		ListMemo::start();
+		Impact::announce(
+			array(
+				$card( 'old', 'released', '2026-01-05', '2026-01-09' ),
+				$card( 'next', 'up-next', '2027-03-01', '2027-03-05' ),
+			)
+		);
+
+		// A released card's old dates would have stretched the up-next card's
+		// read back over a year, and across today.
+		$this->assertSame( array( '2027-03-05', '2027-03-05' ), ListMemo::reach_of( '2027-03-05', '2027-03-05' ) );
+		$this->assertNull( ListMemo::reach_of( '2026-01-09', '2026-01-09' ) );
+	}
+
+	public function test_a_capacity_read_leaves_the_long_text_of_a_brief_in_the_database(): void {
+		$saved           = $GLOBALS['wpdb'];
+		$GLOBALS['wpdb'] = new class() extends BWX_Forge_Test_Wpdb {
+
+			/**
+			 * Queries made.
+			 *
+			 * @var array<int, string>
+			 */
+			public array $queries = array();
+
+			/**
+			 * @param string $query  Query.
+			 * @param string $output Output type.
+			 * @return array<int, array<string, mixed>>
+			 */
+			public function get_results( string $query, $output = 'ARRAY_A' ): array {
+				$this->queries[] = $query;
+
+				return array();
+			}
+		};
+
+		try {
+			ListMemo::start();
+			ListMemo::reach( array( array( '2027-01-01', '2027-03-31' ) ), array( '3' ) );
+			( new ReflectionMethod( Commitments::class, 'read' ) )->invoke( null, '2027-01-01', '2027-03-31' );
+
+			$query = $GLOBALS['wpdb']->queries[0];
+		} finally {
+			$GLOBALS['wpdb'] = $saved;
+		}
+
+		$this->assertStringNotContainsString( 'SELECT *', $query );
+		$this->assertStringNotContainsString( 'problem', $query );
+		$this->assertStringContainsString( 'hours_primary', $query );
+	}
+
 	public function test_a_window_longer_than_the_limit_is_read_on_its_own_and_widens_nothing(): void {
 		$this->assertSame(
 			array( array( '2027-03-01', '2027-03-05' ) ),

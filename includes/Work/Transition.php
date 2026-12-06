@@ -980,6 +980,28 @@ final class Transition {
 	}
 
 	/**
+	 * Whether a card's move to its next stage asks one of the system checks,
+	 * such as capacity or support hours (#730). A list reads what those checks
+	 * need for the cards that will ask, and no others.
+	 *
+	 * @param array<string, mixed> $item  The item, as read.
+	 * @param string               $check Which system check.
+	 * @return bool
+	 */
+	public static function next_asks( array $item, string $check ): bool {
+		$stage = (string) ( $item['stage'] ?? '' );
+		$next  = Transitions::next_from( $stage, (string) ( $item['work_type'] ?? '' ), Transitions::designed( $item ) );
+
+		if ( 1 !== count( $next ) ) {
+			return false;
+		}
+
+		$to = (string) $next[0];
+
+		return self::asks_about( array_filter( array( Transitions::gate_for( $stage, $to ), Transitions::entry_gate_for( $to ) ) ), $check );
+	}
+
+	/**
 	 * Whether an item is ready to move to the next stage, for the card on the
 	 * board (#453).
 	 *

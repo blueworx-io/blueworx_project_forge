@@ -11,6 +11,7 @@ namespace Blueworx\Forge\Capacity;
 
 use Blueworx\Forge\Tenancy\Users;
 use Blueworx\Forge\Work\ListMemo;
+use Blueworx\Forge\Work\Transition;
 
 /**
  * CAP-E1: the one place that answers "would this over-book anybody?" (#141).
@@ -74,6 +75,12 @@ final class Impact {
 		$people  = array();
 
 		foreach ( $items as $item ) {
+			// Only cards whose next move asks about capacity: a released card's
+			// old dates would otherwise stretch every other card's read.
+			if ( ! Transition::next_asks( $item, 'capacity' ) ) {
+				continue;
+			}
+
 			$proposed = Allocations::proposed( $item );
 
 			if ( array() === $proposed ) {
