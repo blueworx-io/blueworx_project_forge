@@ -19,6 +19,7 @@ declare( strict_types = 1 );
 namespace Blueworx\Forge\Recurring;
 
 use Blueworx\Forge\Capacity\Unavailability;
+use Blueworx\Forge\Work\ListMemo;
 
 /**
  * The projected load of running schedules.
@@ -52,7 +53,15 @@ final class Load {
 		// #491. Nobody gets a task on a day they are away, so it costs nothing.
 		$away = array();
 
-		foreach ( Unavailability::for_people( array_values( array_unique( $people ) ), $start, $to ) as $user_id => $records ) {
+		// #730. On a list, read once for the stretch every card falls in. Only the
+		// days inside this card's own window are ever expanded, below.
+		$everyone = array_values( array_unique( $people ) );
+		$reach    = ListMemo::reach_of( $start, $to );
+		$found    = null === $reach
+			? Unavailability::for_people( $everyone, $start, $to )
+			: ListMemo::remember( "recurring-away|{$reach[0]}|{$reach[1]}", static fn(): array => Unavailability::for_people( $everyone, $reach[0], $reach[1] ) );
+
+		foreach ( $found as $user_id => $records ) {
 			$away[ $user_id ] = Unavailability::expand( $records, $start, $to );
 		}
 

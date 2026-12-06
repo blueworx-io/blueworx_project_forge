@@ -12,6 +12,7 @@ namespace Blueworx\Forge\Meetings;
 use Blueworx\Forge\Data\Formats;
 use Blueworx\Forge\Data\Schema;
 use Blueworx\Forge\Tenancy\Ids;
+use Blueworx\Forge\Work\ListMemo;
 
 /**
  * #152, MEET-1 and MEET-2. A series is the arrangement, never the meetings.
@@ -258,6 +259,34 @@ final class Series {
 		if ( '' === $from || '' === $to || $to < $from ) {
 			return array();
 		}
+
+		// #730. On a list, every card's days are inside one stretch that is read
+		// once; each card then keeps the series the query would have given it.
+		$reach = ListMemo::reach_of( $from, $to );
+
+		if ( null !== $reach ) {
+			$wide = ListMemo::remember( "series|{$reach[0]}|{$reach[1]}", static fn(): array => self::read_running( $reach[0], $reach[1] ) );
+
+			return array_values(
+				array_filter(
+					$wide,
+					static fn( array $one ): bool => '' !== $one['starts_on'] && $one['starts_on'] <= $to && ( '' === $one['ends_on'] || $one['ends_on'] >= $from )
+				)
+			);
+		}
+
+		return self::read_running( $from, $to );
+	}
+
+	/**
+	 * The running series touching a window, read from the database.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function read_running( string $from, string $to ): array {
+		global $wpdb;
 
 		$table = Schema::meeting_series_table();
 

@@ -18,6 +18,22 @@ const ADMIN_USER = process.env.WP_ADMIN_USER ?? 'admin';
 const ADMIN_PASS = process.env.WP_ADMIN_PASS ?? 'admin';
 const RUN_ID = `${ Date.now() }-${ Math.floor( Math.random() * 1e6 ) }`;
 
+// Dates made from the run, so the fixture never ages into the past (where
+// Forge moves unfinished hours onto today): the Monday about three months
+// ahead, and the Friday three weeks and four days later.
+function ahead( days ) {
+  return new Date( Date.now() + days * 86_400_000 ).toISOString().slice( 0, 10 );
+}
+
+const START = ( () => {
+  const date = new Date( `${ ahead( 90 ) }T00:00:00Z` );
+
+  date.setUTCDate( date.getUTCDate() + ( ( 8 - date.getUTCDay() ) % 7 ) );
+
+  return date.toISOString().slice( 0, 10 );
+} )();
+const DUE = new Date( Date.parse( `${ START }T00:00:00Z` ) + 25 * 86_400_000 ).toISOString().slice( 0, 10 );
+
 const FEW = 3;
 const MANY = 300;
 
@@ -59,8 +75,8 @@ test.describe( 'the Up next list does not ask about every card on its own', () =
       const made = await ( await Forge.makeItem( admin.api, site.id, { title: `Waiting ${ RUN_ID }` } ) ).json();
       const walked = await Forge.walkTo( admin.api, made.item, [ 'triage', 'documentation-period', 'up-next' ], {
         seats: {
-          planned_start: '2027-01-04',
-          planned_due: '2027-01-29',
+          planned_start: START,
+          planned_due: DUE,
           hours_primary: 6,
           hours_review: 0.5,
           hours_delivery: 0.5,

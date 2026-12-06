@@ -50,18 +50,20 @@ final class Commitments {
 		}
 
 		// #730. On a list, the cards each sit on days of their own, and a read
-		// for every one of them was the list's whole cost. It reads once for the
-		// stretch of days they all fall in and keeps, for each card, what that
-		// card's own days would have read.
+		// for every one of them was the list's whole cost. The stored work is
+		// read once for the stretch of days they all fall in and kept, for each
+		// card, to what that card's own days would have read. The meetings and
+		// schedules are read once the same way, but each card's own days are
+		// still the only ones worked out from them.
 		$reach = ListMemo::reach_of( $from, $to );
 
 		if ( null === $reach ) {
-			return self::allocations( self::read( $from, $to ), $from, $to, false );
+			return array_merge( self::allocations( self::read( $from, $to ), $from, $to, false ), self::loads( $from, $to ) );
 		}
 
-		$read = ListMemo::remember( "live|{$reach[0]}|{$reach[1]}", static fn(): array => self::read( $reach[0], $reach[1] ) );
+		$rows = ListMemo::remember( "live|{$reach[0]}|{$reach[1]}", static fn(): array => self::read( $reach[0], $reach[1] ) );
 
-		return self::allocations( $read, $from, $to, true );
+		return array_merge( self::allocations( $rows, $from, $to, true ), self::loads( $from, $to ) );
 	}
 
 	/**
@@ -69,7 +71,7 @@ final class Commitments {
 	 *
 	 * @param string $from YYYY-MM-DD, inclusive.
 	 * @param string $to   YYYY-MM-DD, inclusive.
-	 * @return array{rows: array<int, array<string, mixed>>, loads: array<int, array<string, mixed>>}
+	 * @return array<int, array<string, mixed>>
 	 */
 	private static function read( string $from, string $to ): array {
 		global $wpdb;
@@ -131,32 +133,27 @@ final class Commitments {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
-		return array(
-			'rows'  => is_array( $rows ) ? $rows : array(),
-			'loads' => self::loads( $from, $to ),
-		);
+		return is_array( $rows ) ? $rows : array();
 	}
 
 	/**
 	 * What a read says for one window inside the days it was made for.
 	 *
 	 * Every row the database would have handed back for the narrower window is
-	 * kept, by the same test, and so is every one-day commitment (a meeting, a
-	 * schedule's day) falling in it. What a read for a wider stretch adds is
-	 * left out, so the answer is the one a read for these days alone would have
-	 * given.
+	 * kept, by the same test. What a read for a wider stretch adds is left out,
+	 * so the answer is the one a read for these days alone would have given.
 	 *
-	 * @param array<string, array<int, array<string, mixed>>> $read   The read: its stored rows and its one-day loads.
-	 * @param string                                          $from   YYYY-MM-DD, inclusive.
-	 * @param string                                          $to     YYYY-MM-DD, inclusive.
-	 * @param bool                                            $narrow Whether the read was made for a wider window.
+	 * @param array<int, array<string, mixed>> $rows   The stored rows read.
+	 * @param string                           $from   YYYY-MM-DD, inclusive.
+	 * @param string                           $to     YYYY-MM-DD, inclusive.
+	 * @param bool                             $narrow Whether the read was made for a wider window.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function allocations( array $read, string $from, string $to, bool $narrow ): array {
+	private static function allocations( array $rows, string $from, string $to, bool $narrow ): array {
 		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
 		$out   = array();
 
-		foreach ( $read['rows'] as $row ) {
+		foreach ( $rows as $row ) {
 			if ( $narrow && ! self::overlaps( $row, $from, $to, $today ) ) {
 				continue;
 			}
@@ -169,18 +166,7 @@ final class Commitments {
 			}
 		}
 
-		$loads = $read['loads'];
-
-		if ( $narrow ) {
-			$loads = array_values(
-				array_filter(
-					$loads,
-					static fn( array $load ): bool => (string) $load['from'] >= $from && (string) $load['to'] <= $to
-				)
-			);
-		}
-
-		return array_merge( $out, $loads );
+		return $out;
 	}
 
 	/**
