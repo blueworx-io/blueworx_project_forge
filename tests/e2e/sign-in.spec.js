@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { signIn } from '../helpers/sign-in.js';
+import { signInWithForm } from '../helpers/sign-in.js';
 
 // Reproduces the timing #294 describes: WordPress's login page moves focus to
 // the username box on a 200ms timer, and on a slow server that timer fires
@@ -26,7 +26,7 @@ test('signing in survives the login page focusing the username box mid-fill', as
     };
   });
 
-  await signIn(page);
+  await signInWithForm(page);
 
   await expect(page.locator('#adminmenu')).toBeVisible();
 });

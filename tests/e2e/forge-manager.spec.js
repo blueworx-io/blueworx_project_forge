@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { signIn } from '../helpers/sign-in.js';
+import { signIn, signInWithForm } from '../helpers/sign-in.js';
 import { signedIn, makeSite, makePerson, makeItem, satisfy, onSupport, PASSWORD } from './helpers/forge.js';
 
 // #406. Only administrators and Forge: Managers get into Forge. A Manager is
@@ -96,7 +96,7 @@ test('a Manager opens Forge, without the five administrator screens', async () =
 test('a Manager lands on Forge after signing in, and wp-admin links to it', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
-  await signIn(page, manager.login, PASSWORD);
+  await signInWithForm(page, manager.login, PASSWORD);
 
   await expect(page).toHaveURL(/\/blueworx-forge\/?$/);
 

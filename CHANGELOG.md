@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
+
+## [2.239.3] - 2026-12-06
+
+### Changed
+
+- The test suite now signs each person in through the login form once per run and reuses that session for every later sign-in, so the browser tests spend far less time logging in. The tests that are about logging in still use the form every time (#667).
+
 ## [2.239.1] - 2026-12-03
 
 ### Fixed

@@ -1,5 +1,11 @@
 // The one way a spec signs in to WordPress.
 //
+// Each person is signed in through the login form once per run; after that the
+// same session is handed to every later browser context that asks for them
+// (#667). A login through the form is a page load, a password check and a
+// redirect, and a suite signs in several hundred times; with the session
+// already held, only the admin screen a login lands on is left to load.
+//
 // WordPress's login page focuses and selects the username box 200ms after it
 // starts loading. Playwright fills a box in two steps — focus it, then type —
 // and when the test server is slow that timer lands between the two, so the
@@ -9,11 +15,67 @@
 const ADMIN_USER = process.env.WP_ADMIN_USER ?? 'admin';
 const ADMIN_PASS = process.env.WP_ADMIN_PASS ?? 'admin';
 
+// The session cookies of each person already signed in, keyed by site, login
+// and password. It lives as long as the worker, which is as long as the run:
+// a new run, a new worker or a restarted one simply signs in again. A
+// different password is a different key, so changing somebody's password in a
+// spec never hands the old session to the new one.
+const sessions = new Map();
+
 /**
- * Signs `page` in, as the site's admin unless told otherwise. `site` is for a
- * page whose baseURL is not the WordPress being signed in to.
+ * Which WordPress a sign-in is for. A browser context's baseURL cannot be read
+ * back, and the pair suite signs the same admin in to two sites on one host,
+ * so the site is asked: one request for a small static file, far cheaper than
+ * the login it may save.
+ */
+async function siteOf(context, site) {
+  const response = await context.request.head(`${site}/wp-includes/images/blank.gif`);
+
+  return new URL(response.url()).origin;
+}
+
+/**
+ * Signs `page` in, as the site's admin unless told otherwise, and leaves it on
+ * the admin screen WordPress lands a login on. The session this run already
+ * holds for that person is reused while WordPress still honours it; when it
+ * does not (they logged out, their password changed, they were deleted) the
+ * login form is used and its session kept instead. `site` is for a page whose
+ * baseURL is not the WordPress being signed in to.
  */
 export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = '') {
+  const context = page.context();
+  const key = JSON.stringify([await siteOf(context, site), user, pass]);
+  const held = sessions.get(key);
+
+  if (held) {
+    await context.addCookies(held);
+    // A session WordPress no longer honours is sent to the login page, which
+    // is how the stale one is told from the good one without a request of its own.
+    await page.goto(`${site}/wp-admin/`);
+
+    if (!new URL(page.url()).pathname.endsWith('/wp-login.php')) {
+      return;
+    }
+
+    sessions.delete(key);
+  }
+
+  // Only what this login set: a context may hold another site's cookies too,
+  // and they are not this person's to hand on.
+  const before = await context.cookies();
+
+  await signInWithForm(page, user, pass, site);
+  sessions.set(
+    key,
+    (await context.cookies()).filter((c) => !before.some((b) => b.name === c.name && b.value === c.value))
+  );
+}
+
+/**
+ * Signs `page` in through the login form, every time. For a spec that is about
+ * logging in, and for the first sign-in of everybody else.
+ */
+export async function signInWithForm(page, user = ADMIN_USER, pass = ADMIN_PASS, site = '') {
   await page.goto(`${site}/wp-login.php?loggedout=true`);
   // A site can turn the autofocus off (`enable_login_autofocus`), so a page
   // where it never arrives is filled after a short wait rather than failed.
