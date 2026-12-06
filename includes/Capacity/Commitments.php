@@ -58,12 +58,68 @@ final class Commitments {
 		$reach = ListMemo::reach_of( $from, $to );
 
 		if ( null === $reach ) {
-			return array_merge( self::allocations( self::read( $from, $to ), $from, $to, false ), self::loads( $from, $to ) );
+			return array_merge( self::allocations( self::read( $from, $to ) ), self::loads( $from, $to ) );
 		}
 
-		$rows = ListMemo::remember( "live|{$reach[0]}|{$reach[1]}", static fn(): array => self::read( $reach[0], $reach[1] ) );
+		// What is kept is each item's dates and hours, never the whole stored
+		// row: across a stretch of months the descriptions and checklists of
+		// every client's work would be held for the rest of the list.
+		$kept = ListMemo::remember( "live|{$reach[0]}|{$reach[1]}", static fn(): array => self::digest( self::read( $reach[0], $reach[1] ) ) );
 
-		return array_merge( self::allocations( $rows, $from, $to, true ), self::loads( $from, $to ) );
+		return array_merge( self::for_window( $kept, $from, $to ), self::loads( $from, $to ) );
+	}
+
+	/**
+	 * Stored rows cut to what a capacity check uses: the dates that decide
+	 * whether a row belongs to a window, and the hours it commits.
+	 *
+	 * @param array<int, array<string, mixed>> $rows Stored rows.
+	 * @return array<int, array{dates: array<string, string>, allocations: array<int, array<string, mixed>>}>
+	 */
+	public static function digest( array $rows ): array {
+		$out = array();
+
+		foreach ( $rows as $row ) {
+			$dates = array();
+
+			foreach ( array( 'stage', 'planned_start', 'planned_due', 'design_target', 'review_target', 'release_target' ) as $field ) {
+				$dates[ $field ] = (string) ( $row[ $field ] ?? '' );
+			}
+
+			$out[] = array(
+				'dates'       => $dates,
+				'allocations' => self::allocations( array( $row ) ),
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * What a digested read says for one window inside the days it was made
+	 * for: the hours of every row the database would have handed back for
+	 * these days alone, by the same test.
+	 *
+	 * @param array<int, array{dates: array<string, string>, allocations: array<int, array<string, mixed>>}> $kept A digested read.
+	 * @param string                                                                                         $from YYYY-MM-DD, inclusive.
+	 * @param string                                                                                         $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function for_window( array $kept, string $from, string $to ): array {
+		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
+		$out   = array();
+
+		foreach ( $kept as $entry ) {
+			if ( ! self::overlaps( $entry['dates'], $from, $to, $today ) ) {
+				continue;
+			}
+
+			foreach ( $entry['allocations'] as $allocation ) {
+				$out[] = $allocation;
+			}
+		}
+
+		return $out;
 	}
 
 	/**
@@ -137,27 +193,15 @@ final class Commitments {
 	}
 
 	/**
-	 * What a read says for one window inside the days it was made for.
+	 * The hours stored rows commit.
 	 *
-	 * Every row the database would have handed back for the narrower window is
-	 * kept, by the same test. What a read for a wider stretch adds is left out,
-	 * so the answer is the one a read for these days alone would have given.
-	 *
-	 * @param array<int, array<string, mixed>> $rows   The stored rows read.
-	 * @param string                           $from   YYYY-MM-DD, inclusive.
-	 * @param string                           $to     YYYY-MM-DD, inclusive.
-	 * @param bool                             $narrow Whether the read was made for a wider window.
+	 * @param array<int, array<string, mixed>> $rows The stored rows read.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function allocations( array $rows, string $from, string $to, bool $narrow ): array {
-		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
-		$out   = array();
+	private static function allocations( array $rows ): array {
+		$out = array();
 
 		foreach ( $rows as $row ) {
-			if ( $narrow && ! self::overlaps( $row, $from, $to, $today ) ) {
-				continue;
-			}
-
 			// Allocations decides whether a Blocked item counts, from the stage
 			// it was blocked out of. The query cannot ask that question, so it
 			// fetches Blocked and lets the rule refuse it.

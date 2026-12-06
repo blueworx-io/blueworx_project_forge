@@ -71,6 +71,19 @@ final class ListMemo {
 	private static $people = array();
 
 	/**
+	 * How many cards' own workloads are kept at once (#730). Enough for cards on
+	 * the same days, which a list tends to show together.
+	 */
+	public const RECENT = 8;
+
+	/**
+	 * The last few cards' own workloads, oldest first, by key.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private static $recent = array();
+
+	/**
 	 * Starts keeping reads, for the rest of this request.
 	 */
 	public static function start(): void {
@@ -80,6 +93,7 @@ final class ListMemo {
 		self::$revision = 0;
 		self::$reaches  = array();
 		self::$people   = array();
+		self::$recent   = array();
 	}
 
 	/**
@@ -92,6 +106,7 @@ final class ListMemo {
 		self::$revision = 0;
 		self::$reaches  = array();
 		self::$people   = array();
+		self::$recent   = array();
 	}
 
 	/**
@@ -231,13 +246,13 @@ final class ListMemo {
 	}
 
 	/**
-	 * Something worked out for one card's own days, kept for the list only
-	 * when no stretch of days was announced to hold them (#730).
+	 * Something worked out for one card's own days (#730).
 	 *
-	 * Inside an announced stretch the reads behind it are already shared, so
-	 * working it out again costs no query. Keeping it would hold the same days
-	 * once for every card that overlaps them, which on a long list ran out of
-	 * memory.
+	 * Kept for the whole list when no stretch of days was announced to hold
+	 * them. Inside an announced stretch the reads behind it are already shared,
+	 * so working it out again costs no query, and only the last few are kept:
+	 * keeping every one held the same days once for each card that overlaps
+	 * them, which on a long list ran out of memory.
 	 *
 	 * @param string   $key  What is being worked out, and for what.
 	 * @param string   $from YYYY-MM-DD, inclusive.
@@ -246,7 +261,23 @@ final class ListMemo {
 	 * @return mixed
 	 */
 	public static function remember_unless_shared( string $key, string $from, string $to, callable $work ) {
-		return null === self::reach_of( $from, $to ) ? self::remember( $key, $work ) : $work();
+		if ( null === self::reach_of( $from, $to ) ) {
+			return self::remember( $key, $work );
+		}
+
+		if ( array_key_exists( $key, self::$recent ) ) {
+			return self::$recent[ $key ];
+		}
+
+		$answer = $work();
+
+		self::$recent[ $key ] = $answer;
+
+		if ( count( self::$recent ) > self::RECENT ) {
+			array_shift( self::$recent );
+		}
+
+		return $answer;
 	}
 
 	/**

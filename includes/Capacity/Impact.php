@@ -93,7 +93,8 @@ final class Impact {
 	/**
 	 * Windows gathered into stretches of days each read once: windows that fall
 	 * within {@see self::REACH_DAYS} of where the stretch began share it, and
-	 * one further off is a stretch of its own.
+	 * one further off is a stretch of its own. A window longer than that is in
+	 * none, and is read alone.
 	 *
 	 * @param array<int, array{0: string, 1: string}> $windows Each [from, to], inclusive.
 	 * @return array<int, array{0: string, 1: string}>
@@ -102,7 +103,10 @@ final class Impact {
 		$windows = array_values(
 			array_filter(
 				$windows,
+				// A card longer than the limit is read for its own days, as it
+				// always was, rather than widening every card's read inside it.
 				static fn( array $window ): bool => '' !== $window[0] && '' !== $window[1] && $window[0] <= $window[1]
+					&& self::days_between( $window[0], $window[1] ) <= self::REACH_DAYS
 			)
 		);
 

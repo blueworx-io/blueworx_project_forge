@@ -148,7 +148,7 @@ final class UpNextSharedReadTest extends TestCase {
 		$this->assertSame( 1, $db->reads );
 	}
 
-	public function test_a_cards_own_workload_is_not_kept_when_the_list_shares_the_reads_behind_it(): void {
+	public function test_cards_on_the_same_days_share_one_workload_and_only_a_few_are_ever_kept(): void {
 		$made = 0;
 		$work = static function () use ( &$made ): array {
 			++$made;
@@ -157,15 +157,26 @@ final class UpNextSharedReadTest extends TestCase {
 		};
 
 		ListMemo::start();
-		ListMemo::reach( array( array( '2027-01-01', '2027-03-31' ) ), array( '3' ) );
+		ListMemo::reach( array( array( '2027-01-01', '2027-12-31' ) ), array( '3' ) );
 
+		// Cards on the same days, one after another, work it out once.
 		ListMemo::remember_unless_shared( 'commitments|2027-01-10|2027-01-20', '2027-01-10', '2027-01-20', $work );
 		ListMemo::remember_unless_shared( 'commitments|2027-01-10|2027-01-20', '2027-01-10', '2027-01-20', $work );
+		$this->assertSame( 1, $made );
 
-		// The reads behind it are shared, so working it out again costs no
-		// query. Kept for every card, overlapping cards held the same days'
-		// schedules many times over and ran the server out of memory.
-		$this->assertSame( 2, $made );
+		// Every card on days of its own: kept for each of them, overlapping cards
+		// held the same days' schedules many times over and ran the server out
+		// of memory. The reads behind them are shared, so letting the oldest go
+		// costs no query.
+		for ( $day = 1; $day <= 40; $day++ ) {
+			ListMemo::remember_unless_shared( "commitments|2027-02-01|2027-06-{$day}", '2027-02-01', '2027-06-30', $work );
+		}
+
+		$recent = ( new ReflectionProperty( ListMemo::class, 'recent' ) )->getValue();
+		$this->assertLessThanOrEqual( ListMemo::RECENT, count( $recent ) );
+
+		ListMemo::remember_unless_shared( 'commitments|2027-01-10|2027-01-20', '2027-01-10', '2027-01-20', $work );
+		$this->assertSame( 42, $made, 'the first card\'s days were let go long ago' );
 	}
 
 	public function test_a_cards_own_workload_is_still_kept_when_nothing_is_shared_for_its_days(): void {

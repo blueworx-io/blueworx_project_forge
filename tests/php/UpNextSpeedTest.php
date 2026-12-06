@@ -8,6 +8,7 @@
 
 declare( strict_types = 1 );
 
+use Blueworx\Forge\Capacity\Allocations;
 use Blueworx\Forge\Capacity\Commitments;
 use Blueworx\Forge\Capacity\Impact;
 use Blueworx\Forge\Work\ListMemo;
@@ -71,6 +72,46 @@ final class UpNextSpeedTest extends TestCase {
 
 			$this->assertLessThanOrEqual( Impact::REACH_DAYS, $days );
 		}
+	}
+
+	public function test_a_shared_read_keeps_each_items_dates_and_hours_but_none_of_its_text(): void {
+		$row = array(
+			'id'             => 'w1',
+			'title'          => 'Built',
+			'client_id'      => 'c',
+			'client_site_id' => 's',
+			'stage'          => Allocations::FINISHED[0],
+			'archived'       => 0,
+			'terminal_outcome' => '',
+			'hours_each'     => 2,
+			'assignees'      => '["3"]',
+			'planned_start'  => '2027-01-04',
+			'planned_due'    => '2027-01-08',
+			'design_target'  => '',
+			'review_target'  => '',
+			'release_target' => '',
+			'description'    => str_repeat( 'A long brief. ', 5000 ),
+			'checklist'      => str_repeat( '[]', 5000 ),
+		);
+
+		$kept = Commitments::digest( array( $row ) );
+
+		$this->assertStringNotContainsString( 'A long brief.', serialize( $kept ) );
+		$this->assertSame( array_merge( Allocations::from_item( $row ), Allocations::finished( $row ) ), Commitments::for_window( $kept, '2027-01-01', '2027-01-31' ) );
+		$this->assertNotEmpty( Commitments::for_window( $kept, '2027-01-01', '2027-01-31' ) );
+		$this->assertSame( array(), Commitments::for_window( $kept, '2027-03-01', '2027-03-31' ) );
+	}
+
+	public function test_a_window_longer_than_the_limit_is_read_on_its_own_and_widens_nothing(): void {
+		$this->assertSame(
+			array( array( '2027-03-01', '2027-03-05' ) ),
+			Impact::reaches(
+				array(
+					array( '2027-01-01', '2029-12-31' ),
+					array( '2027-03-01', '2027-03-05' ),
+				)
+			)
+		);
 	}
 
 	public function test_a_window_without_dates_or_the_wrong_way_round_is_left_out(): void {
