@@ -36,11 +36,12 @@ async function siteOf(context, site) {
 
 /**
  * Signs `page` in, as the site's admin unless told otherwise, and leaves it on
- * the admin screen WordPress lands a login on. The session this run already
- * holds for that person is reused while WordPress still honours it; when it
- * does not (they logged out, their password changed, they were deleted) the
- * login form is used and its session kept instead. `site` is for a page whose
- * baseURL is not the WordPress being signed in to.
+ * the screen WordPress lands that person's login on (wp-admin, or Forge for a
+ * Manager). The session this run already holds for that person is reused while
+ * WordPress still honours it; when it does not (they logged out, their
+ * password changed, they were deleted) the login form is used and its session
+ * kept instead. `site` is for a page whose baseURL is not the WordPress being
+ * signed in to.
  */
 export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = '') {
   const context = page.context();
@@ -48,12 +49,14 @@ export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = 
   const held = sessions.get(key);
 
   if (held) {
-    await context.addCookies(held);
-    // A session WordPress no longer honours is sent to the login page, which
-    // is how the stale one is told from the good one without a request of its own.
-    await page.goto(`${site}/wp-admin/`);
+    await context.addCookies(held.cookies);
 
-    if (!new URL(page.url()).pathname.endsWith('/wp-login.php')) {
+    // WordPress hands a nonce only to somebody signed in, and answers anybody
+    // else with 0: a small request that tells a good session from a stale one.
+    const nonce = await context.request.get(`${site}/wp-admin/admin-ajax.php?action=rest-nonce`);
+
+    if (nonce.ok() && (await nonce.text()).trim() !== '0') {
+      await page.goto(held.landing);
       return;
     }
 
@@ -65,10 +68,10 @@ export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = 
   const before = await context.cookies();
 
   await signInWithForm(page, user, pass, site);
-  sessions.set(
-    key,
-    (await context.cookies()).filter((c) => !before.some((b) => b.name === c.name && b.value === c.value))
-  );
+  sessions.set(key, {
+    cookies: (await context.cookies()).filter((c) => !before.some((b) => b.name === c.name && b.value === c.value)),
+    landing: page.url(),
+  });
 }
 
 /**
