@@ -14,6 +14,7 @@ use Blueworx\Forge\Google\Load as GoogleLoad;
 use Blueworx\Forge\Meetings\Load;
 use Blueworx\Forge\Recurring\Load as RecurringLoad;
 use Blueworx\Forge\Work\Fields;
+use Blueworx\Forge\Work\ListMemo;
 use Blueworx\Forge\Work\Stages;
 
 /**
@@ -34,6 +35,21 @@ use Blueworx\Forge\Work\Stages;
 final class Commitments {
 
 	/**
+	 * The columns a capacity read fetches (#730): every one but the long text a
+	 * brief is written in, which no capacity rule reads. A read for a list can
+	 * cover months of every client's work, and the briefs, checklists and links
+	 * of all of it would otherwise be held in memory at once. Assignees is the
+	 * one text column kept: a chore's hours are its assignees'.
+	 */
+	private const COLUMNS = 'id, client_site_id, client_id, parent_id, review_of, level, work_type, title, assignees, hours_each,'
+		. ' stage, prior_stage, blocked_at, blocked_elapsed, blocked_on_client, terminal_outcome, duplicate_of, archived, review_attempt,'
+		. ' primary_user_id, designer_id, reviewer_id, deliverer_id, reviewer_substitute_id, deliverer_substitute_id, cycle,'
+		. ' self_reviewed, override_used, override_reason, capacity_override_used, capacity_override_reason, commercial_class,'
+		. ' delivered_by_forge, priority, design_target, planned_start, planned_due, review_target, release_target, remaining_estimate,'
+		. ' hours_primary, hours_designer, hours_review, hours_delivery, release_method, release_destination, recurring_id, github_repo,'
+		. ' client_confirmed_at, client_confirmed_by, created_at, updated_at, created_by, record_version';
+
+	/**
 	 * Every allocation across every client overlapping a window.
 	 *
 	 * Deliberately unscoped. The stages and the window do the narrowing, which
@@ -44,16 +60,98 @@ final class Commitments {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function live( string $from, string $to ): array {
-		global $wpdb;
-
 		if ( '' === $from || '' === $to || $to < $from ) {
 			return array();
 		}
 
+		// #730. On a list, the cards each sit on days of their own, and a read
+		// for every one of them was the list's whole cost. The stored work is
+		// read once for the stretch of days they all fall in and kept, for each
+		// card, to what that card's own days would have read. The meetings and
+		// schedules are read once the same way, but each card's own days are
+		// still the only ones worked out from them.
+		$reach = ListMemo::reach_of( $from, $to );
+
+		if ( null === $reach ) {
+			return array_merge( self::allocations( self::read( $from, $to ) ), self::loads( $from, $to ) );
+		}
+
+		// What is kept is each item's dates and hours, never the whole stored
+		// row: across a stretch of months the descriptions and checklists of
+		// every client's work would be held for the rest of the list.
+		$kept = ListMemo::remember( "live|{$reach[0]}|{$reach[1]}", static fn(): array => self::digest( self::read( $reach[0], $reach[1] ) ) );
+
+		return array_merge( self::for_window( $kept, $from, $to ), self::loads( $from, $to ) );
+	}
+
+	/**
+	 * Stored rows cut to what a capacity check uses: the dates that decide
+	 * whether a row belongs to a window, and the hours it commits.
+	 *
+	 * @param array<int, array<string, mixed>> $rows Stored rows.
+	 * @return array<int, array{dates: array<string, string>, allocations: array<int, array<string, mixed>>}>
+	 */
+	public static function digest( array $rows ): array {
+		$out = array();
+
+		foreach ( $rows as $row ) {
+			$dates = array();
+
+			foreach ( array( 'stage', 'planned_start', 'planned_due', 'design_target', 'review_target', 'release_target' ) as $field ) {
+				$dates[ $field ] = (string) ( $row[ $field ] ?? '' );
+			}
+
+			$out[] = array(
+				'dates'       => $dates,
+				'allocations' => self::allocations( array( $row ) ),
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * What a digested read says for one window inside the days it was made
+	 * for: the hours of every row the database would have handed back for
+	 * these days alone, by the same test.
+	 *
+	 * @param array<int, array{dates: array<string, string>, allocations: array<int, array<string, mixed>>}> $kept A digested read.
+	 * @param string                                                                                         $from YYYY-MM-DD, inclusive.
+	 * @param string                                                                                         $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function for_window( array $kept, string $from, string $to ): array {
+		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
+		$out   = array();
+
+		foreach ( $kept as $entry ) {
+			if ( ! self::overlaps( $entry['dates'], $from, $to, $today ) ) {
+				continue;
+			}
+
+			foreach ( $entry['allocations'] as $allocation ) {
+				$out[] = $allocation;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Everything that could commit somebody's time over a window, as stored.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function read( string $from, string $to ): array {
+		global $wpdb;
+
 		// Finished work too (#384): the time was used, so it stays on its days.
-		$table  = Schema::work_items_table();
-		$stages = array_merge( Allocations::COMMITTING, array( Stages::BLOCKED ), Allocations::FINISHED );
-		$slots  = implode( ', ', array_fill( 0, count( $stages ), '%s' ) );
+		$table   = Schema::work_items_table();
+		$columns = self::COLUMNS;
+		$stages  = array_merge( Allocations::COMMITTING, array( Stages::BLOCKED ), Allocations::FINISHED );
+		$slots   = implode( ', ', array_fill( 0, count( $stages ), '%s' ) );
 
 		$values = $stages;
 
@@ -88,7 +186,7 @@ final class Commitments {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Table name and stage list are this class's own literals; the placeholders are counted above.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table}
+				"SELECT {$columns} FROM {$table}
 				WHERE archived = 0
 				AND terminal_outcome = ''
 				AND stage IN ({$slots})
@@ -107,9 +205,19 @@ final class Commitments {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * The hours stored rows commit.
+	 *
+	 * @param array<int, array<string, mixed>> $rows The stored rows read.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function allocations( array $rows ): array {
 		$out = array();
 
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+		foreach ( $rows as $row ) {
 			// Allocations decides whether a Blocked item counts, from the stage
 			// it was blocked out of. The query cannot ask that question, so it
 			// fetches Blocked and lets the rule refuse it.
@@ -118,6 +226,45 @@ final class Commitments {
 			}
 		}
 
+		return $out;
+	}
+
+	/**
+	 * Whether a stored row is one the query in {@see self::read()} would have
+	 * handed back for a window: the same test, in the same terms.
+	 *
+	 * @param array<string, mixed> $row   A stored row, already inside the stages and with both dates.
+	 * @param string               $from  YYYY-MM-DD, inclusive.
+	 * @param string               $to    YYYY-MM-DD, inclusive.
+	 * @param string               $today YYYY-MM-DD.
+	 * @return bool
+	 */
+	public static function overlaps( array $row, string $from, string $to, string $today ): bool {
+		if ( (string) $row['planned_start'] <= $to && (string) $row['planned_due'] >= $from ) {
+			return true;
+		}
+
+		foreach ( array( 'design_target', 'planned_due', 'review_target', 'release_target' ) as $field ) {
+			$date = (string) ( $row[ $field ] ?? '' );
+
+			if ( $date >= $from && $date <= $to ) {
+				return true;
+			}
+		}
+
+		// #487. Work still open but due before the window lands on today, so a
+		// window holding today reads it too.
+		return $from <= $today && $today <= $to && in_array( (string) $row['stage'], array_merge( Allocations::COMMITTING, array( Stages::BLOCKED ) ), true );
+	}
+
+	/**
+	 * The one-day commitments in a window that are not work.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function loads( string $from, string $to ): array {
 		/*
 		 * #155. Standing meetings, in the same shape and the same list.
 		 *
@@ -134,7 +281,7 @@ final class Commitments {
 		// And the days ahead of every running schedule (2026-09-19), for the
 		// same reason: a task made each morning is invisible to next week.
 		// And meetings from Google Calendar (#606), in the same shape.
-		return array_merge( $out, Load::across( $from, $to ), RecurringLoad::across( $from, $to ), GoogleLoad::across( $from, $to ) );
+		return array_merge( Load::across( $from, $to ), RecurringLoad::across( $from, $to ), GoogleLoad::across( $from, $to ) );
 	}
 
 	/**

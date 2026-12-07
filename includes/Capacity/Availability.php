@@ -9,6 +9,8 @@ declare( strict_types = 1 );
 
 namespace Blueworx\Forge\Capacity;
 
+use Blueworx\Forge\Work\ListMemo;
+
 /**
  * The one place a person's available hours for a period are read from (#136).
  *
@@ -89,9 +91,22 @@ final class Availability {
 	 * @return array<string, array<int, array{date: string, hours: float, base_hours: float, reason: string}>>
 	 */
 	public static function for_people( array $user_ids, string $from, string $to ): array {
-		$patterns = Patterns::for_people( $user_ids );
-		$away     = Unavailability::for_people( $user_ids, $from, $to );
-		$out      = array();
+		$reach = ListMemo::reach_of( $from, $to );
+
+		if ( null !== $reach && ListMemo::knows_people( $user_ids ) ) {
+			// #730. A list weighs many cards over days of their own: everybody's
+			// patterns, and the days anybody is away across the whole stretch, are
+			// read once, and each card's days are worked out from them. The days
+			// a person is away outside a card's own days change nothing, since
+			// they are cut to the days asked for.
+			$patterns = ListMemo::remember( 'patterns', static fn(): array => Patterns::for_people( ListMemo::people() ) );
+			$away     = ListMemo::remember( "away|{$reach[0]}|{$reach[1]}", static fn(): array => Unavailability::for_people( ListMemo::people(), $reach[0], $reach[1] ) );
+		} else {
+			$patterns = Patterns::for_people( $user_ids );
+			$away     = Unavailability::for_people( $user_ids, $from, $to );
+		}
+
+		$out = array();
 
 		foreach ( $user_ids as $user_id ) {
 			$out[ $user_id ] = self::calculate(

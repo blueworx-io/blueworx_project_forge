@@ -11,6 +11,7 @@ namespace Blueworx\Forge\Capacity;
 
 use Blueworx\Forge\Tenancy\Users;
 use Blueworx\Forge\Work\ListMemo;
+use Blueworx\Forge\Work\Transition;
 
 /**
  * CAP-E1: the one place that answers "would this over-book anybody?" (#141).
@@ -49,6 +50,103 @@ final class Impact {
 	}
 
 	/**
+	 * The most days one read made for a whole list may cover (#730). A year and
+	 * a bit: wider than any one job, and well inside what Availability will
+	 * work out day by day, so a stray date years away cannot make every other
+	 * card's read ask for years of days.
+	 */
+	public const REACH_DAYS = 400;
+
+	/**
+	 * Says what the cards on a list will be weighed over, before any of them is,
+	 * so the commitments and hours behind all of them are read once for the
+	 * stretch of days they fall in rather than once for each card's own days
+	 * (#730). Does nothing when no list is being drawn, and a card the list did
+	 * not announce is read for its own days as it always was.
+	 *
+	 * @param array<int, array<string, mixed>> $items The list's items.
+	 */
+	public static function announce( array $items ): void {
+		if ( ! ListMemo::is_on() ) {
+			return;
+		}
+
+		$windows = array();
+		$people  = array();
+
+		foreach ( $items as $item ) {
+			// Only cards whose next move asks about capacity: a released card's
+			// old dates would otherwise stretch every other card's read.
+			if ( ! Transition::next_asks( $item, 'capacity' ) ) {
+				continue;
+			}
+
+			$proposed = Allocations::proposed( $item );
+
+			if ( array() === $proposed ) {
+				continue;
+			}
+
+			$windows[] = array( (string) min( array_column( $proposed, 'from' ) ), (string) max( array_column( $proposed, 'to' ) ) );
+
+			foreach ( array_column( $proposed, 'user_id' ) as $person ) {
+				$people[ (string) $person ] = true;
+			}
+		}
+
+		ListMemo::reach( self::reaches( $windows ), array_map( 'strval', array_keys( $people ) ) );
+	}
+
+	/**
+	 * Windows gathered into stretches of days each read once: windows that fall
+	 * within {@see self::REACH_DAYS} of where the stretch began share it, and
+	 * one further off is a stretch of its own. A window longer than that is in
+	 * none, and is read alone.
+	 *
+	 * @param array<int, array{0: string, 1: string}> $windows Each [from, to], inclusive.
+	 * @return array<int, array{0: string, 1: string}>
+	 */
+	public static function reaches( array $windows ): array {
+		$windows = array_values(
+			array_filter(
+				$windows,
+				// A card longer than the limit is read for its own days, as it
+				// always was, rather than widening every card's read inside it.
+				static fn( array $window ): bool => '' !== $window[0] && '' !== $window[1] && $window[0] <= $window[1]
+					&& self::days_between( $window[0], $window[1] ) <= self::REACH_DAYS
+			)
+		);
+
+		usort( $windows, static fn( array $a, array $b ): int => array( $a[0], $a[1] ) <=> array( $b[0], $b[1] ) );
+
+		$reaches = array();
+
+		foreach ( $windows as $window ) {
+			$last = count( $reaches ) - 1;
+
+			if ( $last >= 0 && self::days_between( $reaches[ $last ][0], max( $reaches[ $last ][1], $window[1] ) ) <= self::REACH_DAYS ) {
+				$reaches[ $last ][1] = max( $reaches[ $last ][1], $window[1] );
+				continue;
+			}
+
+			$reaches[] = $window;
+		}
+
+		return $reaches;
+	}
+
+	/**
+	 * Whole days from one date to another.
+	 *
+	 * @param string $from YYYY-MM-DD.
+	 * @param string $to   YYYY-MM-DD.
+	 * @return int
+	 */
+	private static function days_between( string $from, string $to ): int {
+		return (int) floor( ( (int) strtotime( $to . ' 00:00:00 UTC' ) - (int) strtotime( $from . ' 00:00:00 UTC' ) ) / DAY_IN_SECONDS );
+	}
+
+	/**
 	 * What this item would do to the people in its seats.
 	 *
 	 * @param array<string, mixed> $item A hydrated work item.
@@ -71,10 +169,12 @@ final class Impact {
 		sort( $people );
 
 		// #702. Read once per list for cards on the same days, not once per card.
+		// #730. Unless the list already shares the reads behind those days: then
+		// each card's workload is worked out and let go, not kept card by card.
 		return self::named(
 			self::assess(
 				$proposed,
-				ListMemo::remember( "commitments|{$from}|{$to}", static fn(): array => Commitments::live( $from, $to ) ),
+				ListMemo::remember_unless_shared( "commitments|{$from}|{$to}", $from, $to, static fn(): array => Commitments::live( $from, $to ) ),
 				ListMemo::remember( 'availability|' . implode( ',', $people ) . "|{$from}|{$to}", static fn(): array => Availability::for_people( $user_ids, $from, $to ) ),
 				$from,
 				$to
@@ -94,7 +194,10 @@ final class Impact {
 	 */
 	private static function named( array $impact ): array {
 		foreach ( $impact['over'] as $index => $entry ) {
-			$person = Users::get( (string) $entry['user_id'] );
+			// #730. A person is looked up once per list, not once for every card
+			// they leave over-booked.
+			$who    = (string) $entry['user_id'];
+			$person = ListMemo::remember( "person|{$who}", static fn(): ?array => Users::get( $who ) );
 
 			$impact['over'][ $index ]['display_name'] = null === $person
 				? (string) $entry['user_id']

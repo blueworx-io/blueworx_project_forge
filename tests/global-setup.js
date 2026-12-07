@@ -72,6 +72,90 @@ add_filter(
 );
 `;
 
+// #730 needs a few hundred cards waiting at Up Next, each on days of its own.
+// Walking that many up the board through the REST API takes hours on a
+// single-threaded test server, so this copies one that is already there.
+// Test-only, and only for somebody who may manage the site: it writes rows the
+// product never would.
+const MU_CLONE = `<?php
+/**
+ * Test-only: written by tests/global-setup.js. Copies a work item many times,
+ * each copy on days of its own, so a list can be read with a lot on it.
+ */
+
+add_action(
+	'rest_api_init',
+	static function () {
+		register_rest_route(
+			'bwx-test/v1',
+			'/clone-work',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static function () {
+					return current_user_can( 'manage_options' );
+				},
+				'callback'            => static function ( WP_REST_Request $request ) {
+					global $wpdb;
+
+					$table = \\Blueworx\\Forge\\Data\\Schema::work_items_table();
+					$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %s", (string) $request['id'] ), ARRAY_A );
+
+					if ( ! is_array( $row ) ) {
+						return new WP_Error( 'bwx_test_missing', 'No such item.', array( 'status' => 404 ) );
+					}
+
+					$made = array();
+
+					for ( $i = 1; $i <= (int) $request['count']; $i++ ) {
+						$copy          = $row;
+						$shift         = $i % 150;
+						$copy['id']    = \\Blueworx\\Forge\\Tenancy\\Ids::create( 'wrk' );
+						$copy['title'] = $row['title'] . ' copy ' . $i;
+
+						// Every tenth copy is somebody else's, so some of the people
+						// are busy and some are not.
+						if ( '' !== (string) $request['other_primary'] && 0 === $i % 10 ) {
+							$copy['primary_user_id'] = (string) $request['other_primary'];
+						}
+
+						foreach ( array( 'planned_start', 'planned_due', 'design_target', 'review_target', 'release_target' ) as $field ) {
+							if ( '' !== (string) $row[ $field ] ) {
+								$copy[ $field ] = gmdate( 'Y-m-d', strtotime( $row[ $field ] . ' +' . $shift . ' days UTC' ) );
+							}
+						}
+
+						$wpdb->insert( $table, $copy );
+						$made[] = $copy['id'];
+					}
+
+					return array( 'ids' => $made );
+				},
+			)
+		);
+
+		// Takes the copies away again, so the next run reads a list of its own
+		// and not the last run's three hundred as well.
+		register_rest_route(
+			'bwx-test/v1',
+			'/clear-work',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static function () {
+					return current_user_can( 'manage_options' );
+				},
+				'callback'            => static function ( WP_REST_Request $request ) {
+					global $wpdb;
+
+					$table = \\Blueworx\\Forge\\Data\\Schema::work_items_table();
+
+					return array( 'deleted' => $wpdb->delete( $table, array( 'client_site_id' => (string) $request['client_site_id'] ) ) );
+				},
+			)
+		);
+	}
+);
+`;
+
 export default function globalSetup() {
   const contentDir = path.resolve(HERE, '..', '.wp-test', 'wp', 'wp-content');
   const muDir = path.join(contentDir, 'mu-plugins');
@@ -84,6 +168,7 @@ export default function globalSetup() {
   fs.mkdirSync(muDir, { recursive: true });
   fs.writeFileSync(path.join(muDir, 'bwx-forge-test-offline.php'), MU_PLUGIN);
   fs.writeFileSync(path.join(muDir, 'bwx-forge-test-queries.php'), MU_COUNTER);
+  fs.writeFileSync(path.join(muDir, 'bwx-forge-test-clone.php'), MU_CLONE);
 
   installClientArtifact(path.join(contentDir, 'plugins'));
 }

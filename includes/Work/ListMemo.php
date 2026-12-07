@@ -55,6 +55,80 @@ final class ListMemo {
 	private static $revision = 0;
 
 	/**
+	 * The stretches of calendar the list's cards are weighed over (#730), each
+	 * as [from, to], so one read of everybody's commitments and hours answers
+	 * for every card inside it.
+	 *
+	 * @var array<int, array{0: string, 1: string}>
+	 */
+	private static $reaches = array();
+
+	/**
+	 * The people those cards put in their seats (#730), by id.
+	 *
+	 * @var array<string, bool>
+	 */
+	private static $people = array();
+
+	/**
+	 * How many cards' own workloads are kept at once (#730). Enough for cards on
+	 * the same days, which a list tends to show together.
+	 */
+	public const RECENT = 8;
+
+	/**
+	 * The last few cards' own workloads, oldest first, by key.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private static $recent = array();
+
+	/**
+	 * The cards whose next move checks support hours (#730), by id.
+	 *
+	 * @var array<string, bool>
+	 */
+	private static $charged = array();
+
+	/**
+	 * Says which of the list's cards will check support hours, so their ledger
+	 * entries are read together (#730). Does nothing when no list is being
+	 * drawn.
+	 *
+	 * @param array<int, string> $ids Item ids.
+	 */
+	public static function charge( array $ids ): void {
+		if ( ! self::$on ) {
+			return;
+		}
+
+		foreach ( $ids as $id ) {
+			if ( '' !== (string) $id ) {
+				self::$charged[ (string) $id ] = true;
+			}
+		}
+	}
+
+	/**
+	 * Whether a card was said to check support hours.
+	 *
+	 * @param string $id Item id.
+	 * @return bool
+	 */
+	public static function is_charged( string $id ): bool {
+		return self::$on && isset( self::$charged[ $id ] );
+	}
+
+	/**
+	 * The ids of the cards that check support hours.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function charged(): array {
+		return array_map( 'strval', array_keys( self::$charged ) );
+	}
+
+	/**
 	 * Starts keeping reads, for the rest of this request.
 	 */
 	public static function start(): void {
@@ -62,6 +136,10 @@ final class ListMemo {
 		self::$kept     = array();
 		self::$covered  = array();
 		self::$revision = 0;
+		self::$reaches  = array();
+		self::$people   = array();
+		self::$recent   = array();
+		self::$charged  = array();
 	}
 
 	/**
@@ -72,6 +150,81 @@ final class ListMemo {
 		self::$kept     = array();
 		self::$covered  = array();
 		self::$revision = 0;
+		self::$reaches  = array();
+		self::$people   = array();
+		self::$recent   = array();
+		self::$charged  = array();
+	}
+
+	/**
+	 * Says over which days, and for which people, the list's cards are weighed
+	 * for capacity (#730), so a read of commitments and availability is made
+	 * once for a stretch of days rather than once for each card's own days.
+	 * Does nothing when no list is being drawn.
+	 *
+	 * @param array<int, array{0: string, 1: string}> $reaches Stretches of days, each [from, to].
+	 * @param array<int, string>                      $people  Person ids.
+	 */
+	public static function reach( array $reaches, array $people ): void {
+		if ( ! self::$on ) {
+			return;
+		}
+
+		self::$reaches = $reaches;
+
+		foreach ( $people as $person ) {
+			self::$people[ (string) $person ] = true;
+		}
+	}
+
+	/**
+	 * The announced stretch of days that holds a window, if there is one.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array{0: string, 1: string}|null
+	 */
+	public static function reach_of( string $from, string $to ): ?array {
+		if ( ! self::$on ) {
+			return null;
+		}
+
+		foreach ( self::$reaches as $reach ) {
+			if ( $reach[0] <= $from && $to <= $reach[1] ) {
+				return $reach;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether every one of these people was announced with the list's cards.
+	 *
+	 * @param array<int, string> $ids Person ids.
+	 * @return bool
+	 */
+	public static function knows_people( array $ids ): bool {
+		if ( ! self::$on ) {
+			return false;
+		}
+
+		foreach ( $ids as $id ) {
+			if ( ! isset( self::$people[ (string) $id ] ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * The people announced with the list's cards.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function people(): array {
+		return array_map( 'strval', array_keys( self::$people ) );
 	}
 
 	/**
@@ -137,6 +290,41 @@ final class ListMemo {
 	 */
 	public static function key_for_covered( string $name ): string {
 		return $name . '|' . self::$revision;
+	}
+
+	/**
+	 * Something worked out for one card's own days (#730).
+	 *
+	 * Kept for the whole list when no stretch of days was announced to hold
+	 * them. Inside an announced stretch the reads behind it are already shared,
+	 * so working it out again costs no query, and only the last few are kept:
+	 * keeping every one held the same days once for each card that overlaps
+	 * them, which on a long list ran out of memory.
+	 *
+	 * @param string   $key  What is being worked out, and for what.
+	 * @param string   $from YYYY-MM-DD, inclusive.
+	 * @param string   $to   YYYY-MM-DD, inclusive.
+	 * @param callable $work Works it out.
+	 * @return mixed
+	 */
+	public static function remember_unless_shared( string $key, string $from, string $to, callable $work ) {
+		if ( null === self::reach_of( $from, $to ) ) {
+			return self::remember( $key, $work );
+		}
+
+		if ( array_key_exists( $key, self::$recent ) ) {
+			return self::$recent[ $key ];
+		}
+
+		$answer = $work();
+
+		self::$recent[ $key ] = $answer;
+
+		if ( count( self::$recent ) > self::RECENT ) {
+			array_shift( self::$recent );
+		}
+
+		return $answer;
 	}
 
 	/**

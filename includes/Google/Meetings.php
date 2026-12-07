@@ -14,6 +14,7 @@ use Blueworx\Forge\Data\Schema;
 use Blueworx\Forge\Meetings\Occurrence;
 use Blueworx\Forge\Tenancy\Ids;
 use Blueworx\Forge\Tenancy\Studio;
+use Blueworx\Forge\Work\ListMemo;
 
 /**
  * #606. One row per meeting, however many connected calendars it is on, and
@@ -477,11 +478,37 @@ final class Meetings {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function between( string $from, string $to ): array {
-		global $wpdb;
-
 		if ( '' === $from || '' === $to || $to < $from ) {
 			return array();
 		}
+
+		// #730. Read once for the stretch a list's cards fall in; each card keeps
+		// the meetings the query would have given it.
+		$reach = ListMemo::reach_of( $from, $to );
+
+		if ( null !== $reach ) {
+			$wide = ListMemo::remember( "google|{$reach[0]}|{$reach[1]}", static fn(): array => self::read_between( $reach[0], $reach[1] ) );
+
+			return array_values(
+				array_filter(
+					$wide,
+					static fn( array $meeting ): bool => (string) $meeting['on'] <= $to && ( (string) $meeting['on'] >= $from || (string) $meeting['ends_on'] >= $from )
+				)
+			);
+		}
+
+		return self::read_between( $from, $to );
+	}
+
+	/**
+	 * Every meeting touching a window, read from the database.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function read_between( string $from, string $to ): array {
+		global $wpdb;
 
 		$table = Schema::google_meetings_table();
 

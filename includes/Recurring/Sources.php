@@ -12,6 +12,7 @@ namespace Blueworx\Forge\Recurring;
 use Blueworx\Forge\Data\Formats;
 use Blueworx\Forge\Data\Schema;
 use Blueworx\Forge\Tenancy\Ids;
+use Blueworx\Forge\Work\ListMemo;
 use DateInterval;
 use DateTimeImmutable;
 
@@ -277,6 +278,16 @@ final class Sources {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function running(): array {
+		// #730. Asked once for every card on a list, answered once.
+		return ListMemo::remember( 'running-schedules', static fn(): array => self::read_running() );
+	}
+
+	/**
+	 * Every running schedule, read from the database.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function read_running(): array {
 		global $wpdb;
 
 		$table = Schema::recurring_table();

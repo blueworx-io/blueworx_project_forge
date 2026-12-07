@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 namespace Blueworx\Forge\Commerce;
 
 use Blueworx\Forge\Work\ListMemo;
+use Blueworx\Forge\Work\Transition;
 
 /**
  * #149, COMM-3. The writing half of {@see WorkHours}, and the only thing that
@@ -180,6 +181,38 @@ final class WorkLedger {
 	 * @return array<int, array<string, mixed>>
 	 */
 	private static function entries( string $item_id ): array {
+		// #730. On a list, the cards whose next move checks support hours have
+		// their entries read together, not one card at a time.
+		if ( ListMemo::is_charged( $item_id ) ) {
+			$charged = ListMemo::charged();
+			$among   = ListMemo::remember( 'ledger|' . count( $charged ), static fn(): array => Ledger::for_sources( WorkHours::SOURCE, $charged ) );
+
+			return $among[ $item_id ] ?? array();
+		}
+
 		return Ledger::for_source( WorkHours::SOURCE, $item_id );
+	}
+
+	/**
+	 * Says which of a list's cards will check support hours on their next move
+	 * (#730), so their ledger entries are read in one go, and nobody else's.
+	 * Does nothing when no list is being drawn.
+	 *
+	 * @param array<int, array<string, mixed>> $items The list's items.
+	 */
+	public static function announce( array $items ): void {
+		if ( ! ListMemo::is_on() ) {
+			return;
+		}
+
+		$ids = array();
+
+		foreach ( $items as $item ) {
+			if ( empty( $item['archived'] ) && HoursGate::chargeable( $item ) && Transition::next_asks( $item, 'support_hours' ) ) {
+				$ids[] = (string) ( $item['id'] ?? '' );
+			}
+		}
+
+		ListMemo::charge( $ids );
 	}
 }
