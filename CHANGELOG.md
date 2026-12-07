@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.239.4] - 2026-12-07
+
+### Changed
+
+- The browser tests no longer make an extra WordPress request to check a reused sign-in is still good. The page the person lands on already says so, so each reused sign-in is one page load instead of two (#667).
+
 ## [2.239.3] - 2026-12-06
 
 ### Changed
