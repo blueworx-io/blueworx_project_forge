@@ -253,6 +253,167 @@ final class CapacityAllocationsTest extends TestCase {
 		);
 	}
 
+	/*
+	 * #663. A ticked item is the one exception to a day each: a seat's time
+	 * runs from its own date to the day before the next person's, so the
+	 * stretches Design to Build, Build to Review and Review to Release each
+	 * carry their person's time.
+	 */
+	public function test_spread_time_runs_each_seat_to_the_next_persons_date(): void {
+		$allocations = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'designer_id'    => 'usr_d',
+					'hours_designer' => 2.0,
+					'deliverer_id'   => 'usr_c',
+					'hours_delivery' => 1.0,
+					'planned_start'  => '2026-09-07',
+					'design_target'  => '2026-09-07',
+					'planned_due'    => '2026-09-09',
+					'review_target'  => '2026-09-11',
+					'release_target' => '2026-09-14',
+				)
+			)
+		);
+
+		$spans = array();
+
+		foreach ( $allocations as $allocation ) {
+			$spans[ $allocation['role'] ] = array( $allocation['from'], $allocation['to'] );
+		}
+
+		$this->assertSame(
+			array(
+				Allocations::PRIMARY  => array( '2026-09-09', '2026-09-10' ),
+				Allocations::DESIGN   => array( '2026-09-07', '2026-09-08' ),
+				Allocations::REVIEW   => array( '2026-09-11', '2026-09-13' ),
+				Allocations::DELIVERY => array( '2026-09-14', '2026-09-14' ),
+			),
+			$spans
+		);
+	}
+
+	public function test_spread_time_puts_the_hours_across_the_working_days_of_the_stretch(): void {
+		$allocation = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'hours_primary'  => 8.0,
+					'planned_start'  => '2026-09-07',
+					'planned_due'    => '2026-09-07',
+					'review_target'  => '2026-09-11',
+					'hours_review'   => 0.0,
+					'release_target' => '',
+				)
+			)
+		)[0];
+
+		$this->assertSame( Allocations::PRIMARY, $allocation['role'] );
+		$this->assertSame(
+			array(
+				'2026-09-07' => 2.0,
+				'2026-09-08' => 2.0,
+				'2026-09-09' => 2.0,
+				'2026-09-10' => 2.0,
+			),
+			Allocations::spread( $allocation, $this->week() )
+		);
+	}
+
+	public function test_spread_time_stops_at_a_date_the_next_person_shares(): void {
+		$allocations = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-09',
+					'review_target'  => '2026-09-09',
+					'release_target' => '2026-09-14',
+				)
+			)
+		);
+
+		foreach ( $allocations as $allocation ) {
+			if ( Allocations::PRIMARY === $allocation['role'] ) {
+				$this->assertSame( array( '2026-09-09', '2026-09-09' ), array( $allocation['from'], $allocation['to'] ) );
+			}
+		}
+	}
+
+	public function test_a_stretch_longer_than_availability_can_read_stays_on_one_day(): void {
+		$allocation = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-08',
+					'review_target'  => '2036-09-08',
+					'hours_review'   => 0.0,
+					'release_target' => '',
+				)
+			)
+		)[0];
+
+		$this->assertSame( Allocations::PRIMARY, $allocation['role'] );
+		$this->assertSame( '2026-09-08', $allocation['from'] );
+		$this->assertSame( '2026-09-08', $allocation['to'] );
+	}
+
+	public function test_hours_over_many_days_never_leave_a_day_below_zero(): void {
+		$days = array();
+
+		for ( $offset = 0; $offset < 42; $offset++ ) {
+			$days[] = array(
+				'date'  => gmdate( 'Y-m-d', strtotime( '2026-09-01 +' . $offset . ' days' ) ),
+				'hours' => 8.0,
+			);
+		}
+
+		$spread = Allocations::spread(
+			array(
+				'from'  => '2026-09-01',
+				'to'    => '2026-10-12',
+				'hours' => 4.0,
+			),
+			$days
+		);
+
+		$this->assertCount( 42, $spread );
+		$this->assertGreaterThanOrEqual( 0.0, min( $spread ) );
+		$this->assertSame( 4.0, round( array_sum( $spread ), 2 ) );
+	}
+
+	public function test_spread_time_unticked_keeps_every_seat_on_one_day(): void {
+		$allocations = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 0,
+					'planned_due'    => '2026-09-08',
+					'review_target'  => '2026-09-11',
+					'release_target' => '2026-09-14',
+				)
+			)
+		);
+
+		foreach ( $allocations as $allocation ) {
+			$this->assertSame( $allocation['from'], $allocation['to'], $allocation['role'] . ' is one day' );
+		}
+	}
+
+	public function test_spread_time_with_no_later_date_stays_on_one_day(): void {
+		$allocations = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time' => 1,
+					'planned_due' => '2026-09-08',
+				)
+			)
+		);
+
+		foreach ( $allocations as $allocation ) {
+			$this->assertSame( $allocation['from'], $allocation['to'], $allocation['role'] . ' is one day' );
+		}
+	}
+
 	public function test_a_seat_with_no_date_of_its_own_sits_on_deliver_by(): void {
 		$allocations = Allocations::from_item( $this->item() );
 

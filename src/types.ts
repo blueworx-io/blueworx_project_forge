@@ -113,6 +113,8 @@ export interface WorkItem {
    */
   review_target?: string;
   release_target?: string;
+  /** #663. Each person's time runs along their stretch, not on a day. */
+  spread_time?: boolean;
   commercial_class: string;
 
   /*

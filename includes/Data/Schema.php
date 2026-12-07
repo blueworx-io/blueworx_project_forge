@@ -24,7 +24,7 @@ final class Schema {
 	/**
 	 * The schema's own version. Bump on any change to definitions().
 	 */
-	public const VERSION = 59;
+	public const VERSION = 60;
 
 	/**
 	 * Option holding the version a site has actually built.
@@ -841,6 +841,7 @@ final class Schema {
 	planned_due varchar(10) NOT NULL DEFAULT '',
 	review_target varchar(10) NOT NULL DEFAULT '',
 	release_target varchar(10) NOT NULL DEFAULT '',
+	spread_time tinyint(1) NOT NULL DEFAULT 0,
 	remaining_estimate decimal(8,2) NOT NULL DEFAULT 0,
 	hours_primary decimal(8,2) NOT NULL DEFAULT 0,
 	hours_designer decimal(8,2) NOT NULL DEFAULT 0,

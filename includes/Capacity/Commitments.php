@@ -45,7 +45,7 @@ final class Commitments {
 		. ' stage, prior_stage, blocked_at, blocked_elapsed, blocked_on_client, terminal_outcome, duplicate_of, archived, review_attempt,'
 		. ' primary_user_id, designer_id, reviewer_id, deliverer_id, reviewer_substitute_id, deliverer_substitute_id, cycle,'
 		. ' self_reviewed, override_used, override_reason, capacity_override_used, capacity_override_reason, commercial_class,'
-		. ' delivered_by_forge, priority, design_target, planned_start, planned_due, review_target, release_target, remaining_estimate,'
+		. ' delivered_by_forge, priority, design_target, planned_start, planned_due, review_target, release_target, spread_time, remaining_estimate,'
 		. ' hours_primary, hours_designer, hours_review, hours_delivery, release_method, release_destination, recurring_id, github_repo,'
 		. ' client_confirmed_at, client_confirmed_by, created_at, updated_at, created_by, record_version';
 
@@ -97,7 +97,7 @@ final class Commitments {
 		foreach ( $rows as $row ) {
 			$dates = array();
 
-			foreach ( array( 'stage', 'planned_start', 'planned_due', 'design_target', 'review_target', 'release_target' ) as $field ) {
+			foreach ( array( 'stage', 'planned_start', 'planned_due', 'design_target', 'review_target', 'release_target', 'spread_time' ) as $field ) {
 				$dates[ $field ] = (string) ( $row[ $field ] ?? '' );
 			}
 
@@ -170,6 +170,11 @@ final class Commitments {
 			$values[] = $to;
 		}
 
+		// #663. A ticked item's time runs along the stretches between its
+		// dates, so a window can sit inside one without holding a date.
+		$values[] = $to;
+		$values[] = $from;
+
 		/*
 		 * #487. Work still open but due before the window lands on today, so
 		 * a window holding today reads it too. Finished work never moves.
@@ -197,7 +202,8 @@ final class Commitments {
 					OR design_target BETWEEN %s AND %s
 					OR planned_due BETWEEN %s AND %s
 					OR review_target BETWEEN %s AND %s
-					OR release_target BETWEEN %s AND %s{$late}
+					OR release_target BETWEEN %s AND %s
+					OR ( spread_time = 1 AND planned_start <= %s AND GREATEST( planned_due, review_target, release_target ) >= %s ){$late}
 				)",
 				$values
 			),
@@ -250,6 +256,11 @@ final class Commitments {
 			if ( $date >= $from && $date <= $to ) {
 				return true;
 			}
+		}
+
+		// #663. A ticked item's time runs on to its last date.
+		if ( ! empty( $row['spread_time'] ) && (string) $row['planned_start'] <= $to && max( (string) $row['planned_due'], (string) ( $row['review_target'] ?? '' ), (string) ( $row['release_target'] ?? '' ) ) >= $from ) {
+			return true;
 		}
 
 		// #487. Work still open but due before the window lands on today, so a
@@ -309,6 +320,8 @@ final class Commitments {
 			);
 		}
 
+		$reach = array();
+
 		foreach ( $allocations as $allocation ) {
 			$user_id = (string) ( $allocation['user_id'] ?? '' );
 
@@ -316,7 +329,14 @@ final class Commitments {
 				continue;
 			}
 
-			$spread = Allocations::spread( $allocation, $days_by_user[ $user_id ] );
+			/*
+			 * #663. The hours are shared out over the whole of the allocation's
+			 * own days, then cut down to the days this window shows below. Shared
+			 * over the window's days alone, a stretch that runs past it would
+			 * show all of its hours on the few days inside — and a day opened
+			 * from the grid would not agree with the grid.
+			 */
+			$spread = Allocations::spread( $allocation, self::days_of( $allocation, $user_id, $days_by_user[ $user_id ], $reach ) );
 			$booked = $spread;
 
 			/*
@@ -393,6 +413,48 @@ final class Commitments {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * The days an allocation's hours are shared over: the window's own days,
+	 * unless the allocation runs outside them, when it is the person's days
+	 * across the whole of it (#663).
+	 *
+	 * @param array<string, mixed>                            $allocation One allocation.
+	 * @param string                                          $user_id    The person.
+	 * @param array<int, array<string, mixed>>                $days       Availability::by_day for the window.
+	 * @param array<string, array<int, array<string, mixed>>> $reach      Days already read, by person and stretch; by reference.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function days_of( array $allocation, string $user_id, array $days, array &$reach ): array {
+		$from = (string) ( $allocation['from'] ?? '' );
+		$to   = (string) ( $allocation['to'] ?? '' );
+
+		// A single day needs nothing but itself, wherever it falls.
+		if ( '' === $from || $from >= $to || array() === $days ) {
+			return $days;
+		}
+
+		$dates = array_map( static fn( array $day ): string => (string) ( $day['date'] ?? '' ), $days );
+
+		if ( $from >= min( $dates ) && $to <= max( $dates ) ) {
+			return $days;
+		}
+
+		// Wholly after the window: none of it is shown, so what it would be
+		// shared over does not change what is. Not read, which keeps a list
+		// with many future stretches from reading availability for each.
+		if ( $from > max( $dates ) ) {
+			return $days;
+		}
+
+		$key = "{$user_id}|{$from}|{$to}";
+
+		if ( ! isset( $reach[ $key ] ) ) {
+			$reach[ $key ] = Availability::by_day( $user_id, $from, $to );
+		}
+
+		return $reach[ $key ];
 	}
 
 	/**

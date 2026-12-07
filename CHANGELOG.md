@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.240.0] - 2026-12-07
+
+### Added
+
+- A "Spread time" tick box in Who and hours. Ticked, an item's time is spread across the stretches between its dates in Capacity: the designer's from Design by to the day before Deliver by, the doer's from Deliver by to the day before Review by, the reviewer's from Review by to the day before Release by. Whoever comes last stays on their own day. Unticked, every person's hours sit on a single day again, as before. It only changes the items that are ticked (#663).
+
+### Changed
+
+- Who and hours now lists Designer first, then Doing the work, Reviewing it and Delivering it, the order the work happens in (#663).
+
 ## [2.239.4] - 2026-12-07
 
 ### Changed

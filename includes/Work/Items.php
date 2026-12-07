@@ -797,7 +797,7 @@ final class Items {
 				continue;
 			}
 
-			if ( 'delivered_by_forge' === $field ) {
+			if ( in_array( $field, array( 'delivered_by_forge', 'spread_time' ), true ) ) {
 				$changes[ $column ] = (int) $values[ $field ];
 				continue;
 			}
@@ -1110,6 +1110,7 @@ final class Items {
 			'planned_due'              => '',
 			'review_target'            => '',
 			'release_target'           => '',
+			'spread_time'              => 0,
 			'remaining_estimate'       => '0',
 			'hours_primary'            => '0',
 			'hours_designer'           => '0',
@@ -1192,6 +1193,7 @@ final class Items {
 			'planned_due'              => (string) $row['planned_due'],
 			'review_target'            => (string) $row['review_target'],
 			'release_target'           => (string) $row['release_target'],
+			'spread_time'              => (bool) ( $row['spread_time'] ?? 0 ),
 			'hours_primary'            => (float) ( $row['hours_primary'] ?? 0 ),
 			'hours_designer'           => (float) ( $row['hours_designer'] ?? 0 ),
 			'hours_review'             => (float) ( $row['hours_review'] ?? 0 ),

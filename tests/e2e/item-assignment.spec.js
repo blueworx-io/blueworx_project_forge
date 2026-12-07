@@ -176,16 +176,18 @@ test('the panel says which field is holding the work up, and only that field', a
   await admin.context.close();
 });
 
-// #409. The Designer is picked right after who is doing the work, and can be cleared.
-test('the Designer sits after Doing the work, and can be named and cleared', async ({ browser, baseURL }) => {
+// #409. The Designer can be named and cleared. #663: it comes first, before Doing the work.
+test('the Designer sits first, before Doing the work, and can be named and cleared', async ({ browser, baseURL }) => {
   test.setTimeout(300_000);
 
   const { admin, site, people, item } = await withWork(browser, baseURL, ['triage']);
   const page = await openTheItem(admin, site.id);
 
   const labels = page.locator('.bwx-seat > .bwx-field:first-child > label');
-  await expect(labels.nth(0)).toContainText('Doing the work');
-  await expect(labels.nth(1)).toContainText('Designer');
+  await expect(labels.nth(0)).toContainText('Designer');
+  await expect(labels.nth(1)).toContainText('Doing the work');
+  await expect(labels.nth(2)).toContainText('Reviewing it');
+  await expect(labels.nth(3)).toContainText('Delivering it');
   // With no designer its hours are a greyed-out 0 (#512).
   await expect(page.locator('#bwx-hours_designer')).toBeDisabled();
   await expect(page.locator('#bwx-hours_designer option:checked')).toHaveText('0 hours');
@@ -205,6 +207,30 @@ test('the Designer sits after Doing the work, and can be named and cleared', asy
   await page.selectOption('#bwx-designer_id', '');
   await expect(page.locator('#bwx-hours_designer')).toBeDisabled();
   await expect.poll(() => read().then((now) => [now.designer_id, now.hours_designer]), { timeout: 30_000 }).toEqual(['', 0]);
+
+  await page.close();
+  await people.close();
+  await admin.context.close();
+});
+
+// #663. Spread time is a tick box in Who and hours, saved as soon as it is ticked.
+test('Spread time can be ticked and unticked in Who and hours', async ({ browser, baseURL }) => {
+  test.setTimeout(300_000);
+
+  const { admin, site, people, item } = await withWork(browser, baseURL, ['triage']);
+  const page = await openTheItem(admin, site.id);
+  const read = () => admin.api.get(`/work-items/${item.id}`).then((answer) => answer.item);
+
+  const box = page.locator('[data-testid="bwx-spread-time"]');
+  await expect(box).not.toBeChecked();
+
+  await box.check();
+  await expect.poll(() => read().then((now) => now.spread_time), { timeout: 30_000 }).toBe(true);
+  await expect(box).toBeChecked();
+
+  await box.uncheck();
+  await expect.poll(() => read().then((now) => now.spread_time), { timeout: 30_000 }).toBe(false);
+  await expect(box).not.toBeChecked();
 
   await page.close();
   await people.close();
