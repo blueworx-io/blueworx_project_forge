@@ -118,9 +118,9 @@ test( 'spread time puts the hours along the stretch, and unticking puts them bac
   // A window cut short of the stretch shows the same hours on the days it holds,
   // not the whole of them squeezed into its own days.
   const narrow = await read( 4 );
-  for ( const [ date, hours ] of Object.entries( narrow ) ) {
-    expect( hours ).toBeCloseTo( spread[ date ], 2 );
-  }
+  const expected = Object.fromEntries( Object.entries( spread ).filter( ( [ date ] ) => date <= day( 4 ) ) );
+  expect( Object.keys( expected ).length ).toBeGreaterThan( 0 );
+  expect( narrow ).toEqual( expected );
 
   // Unticked: back on the one day.
   const unticked = await admin.api.patch( `/work-items/${ item.id }`, { spread_time: false, record_version: item.record_version } );

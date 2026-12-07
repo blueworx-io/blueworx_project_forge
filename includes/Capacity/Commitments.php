@@ -441,6 +441,13 @@ final class Commitments {
 			return $days;
 		}
 
+		// Wholly after the window: none of it is shown, so what it would be
+		// shared over does not change what is. Not read, which keeps a list
+		// with many future stretches from reading availability for each.
+		if ( $from > max( $dates ) ) {
+			return $days;
+		}
+
 		$key = "{$user_id}|{$from}|{$to}";
 
 		if ( ! isset( $reach[ $key ] ) ) {
