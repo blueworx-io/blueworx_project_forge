@@ -87,8 +87,8 @@ test( 'spread time puts the hours along the stretch, and unticking puts them bac
   expect( moved.status(), await moved.text() ).toBe( 200 );
   item = ( await moved.json() ).item;
 
-  const read = async () => {
-    const answer = await admin.api.get( `/capacity/person/${ person.id }?from=${ day( 0 ) }&to=${ day( 20 ) }` );
+  const read = async ( to = 20 ) => {
+    const answer = await admin.api.get( `/capacity/person/${ person.id }?from=${ day( 0 ) }&to=${ day( to ) }` );
     const byDay = {};
 
     for ( const one of answer.allocations.filter( ( found ) => found.item_id === item.id ) ) {
@@ -114,6 +114,13 @@ test( 'spread time puts the hours along the stretch, and unticking puts them bac
   expect( dates.length ).toBeGreaterThan( 1 );
   expect( dates[ 0 ] >= day( 1 ) && dates[ dates.length - 1 ] <= day( 14 ) ).toBe( true );
   expect( Object.values( spread ).reduce( ( sum, hours ) => sum + hours, 0 ) ).toBeCloseTo( 4, 2 );
+
+  // A window cut short of the stretch shows the same hours on the days it holds,
+  // not the whole of them squeezed into its own days.
+  const narrow = await read( 4 );
+  for ( const [ date, hours ] of Object.entries( narrow ) ) {
+    expect( hours ).toBeCloseTo( spread[ date ], 2 );
+  }
 
   // Unticked: back on the one day.
   const unticked = await admin.api.patch( `/work-items/${ item.id }`, { spread_time: false, record_version: item.record_version } );

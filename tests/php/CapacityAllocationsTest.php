@@ -321,6 +321,49 @@ final class CapacityAllocationsTest extends TestCase {
 		);
 	}
 
+	public function test_spread_time_stops_at_a_date_the_next_person_shares(): void {
+		$allocations = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-09',
+					'review_target'  => '2026-09-09',
+					'release_target' => '2026-09-14',
+				)
+			)
+		);
+
+		foreach ( $allocations as $allocation ) {
+			if ( Allocations::PRIMARY === $allocation['role'] ) {
+				$this->assertSame( array( '2026-09-09', '2026-09-09' ), array( $allocation['from'], $allocation['to'] ) );
+			}
+		}
+	}
+
+	public function test_hours_over_many_days_never_leave_a_day_below_zero(): void {
+		$days = array();
+
+		for ( $offset = 0; $offset < 42; $offset++ ) {
+			$days[] = array(
+				'date'  => gmdate( 'Y-m-d', strtotime( '2026-09-01 +' . $offset . ' days' ) ),
+				'hours' => 8.0,
+			);
+		}
+
+		$spread = Allocations::spread(
+			array(
+				'from'  => '2026-09-01',
+				'to'    => '2026-10-12',
+				'hours' => 4.0,
+			),
+			$days
+		);
+
+		$this->assertCount( 42, $spread );
+		$this->assertGreaterThanOrEqual( 0.0, min( $spread ) );
+		$this->assertSame( 4.0, round( array_sum( $spread ), 2 ) );
+	}
+
 	public function test_spread_time_unticked_keeps_every_seat_on_one_day(): void {
 		$allocations = Allocations::from_item(
 			$this->item(

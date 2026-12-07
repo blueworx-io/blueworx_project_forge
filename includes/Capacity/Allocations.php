@@ -381,8 +381,15 @@ final class Allocations {
 		foreach ( $after as $next ) {
 			$date = (string) ( $item[ $next ] ?? '' );
 
-			if ( '' === $date || $date <= $own ) {
+			if ( '' === $date ) {
 				continue;
+			}
+
+			// The next date set is where the stretch ends. When it is the same
+			// day there is no stretch: the hours stay on that one day, and do
+			// not run on into the stretch after it.
+			if ( $date <= $own ) {
+				return $own;
 			}
 
 			$before = ( new \DateTimeImmutable( $date ) )->modify( '-1 day' )->format( 'Y-m-d' );
@@ -444,18 +451,20 @@ final class Allocations {
 			return array( $first => $hours );
 		}
 
-		$last   = count( $working ) - 1;
-		$each   = round( $hours / count( $working ), 2 );
+		/*
+		 * Whole hundredths, shared out: every day takes the same share and the
+		 * last few take one hundredth more, so the days always add back up to
+		 * the hours that were committed and none of them is ever below zero —
+		 * four hours over forty-two days once left a day at minus 0.10.
+		 */
+		$count  = count( $working );
+		$cents  = (int) round( $hours * 100 );
+		$base   = intdiv( $cents, $count );
+		$extra  = $cents % $count;
 		$spread = array();
-		$run    = 0.0;
 
 		foreach ( $working as $index => $date ) {
-			// The last day takes whatever the rounding left, so the days always
-			// add back up to the hours that were committed.
-			$value = $last === $index ? round( $hours - $run, 2 ) : $each;
-
-			$spread[ $date ] = $value;
-			$run            += $value;
+			$spread[ $date ] = round( ( $base + ( $index >= $count - $extra ? 1 : 0 ) ) / 100, 2 );
 		}
 
 		return $spread;

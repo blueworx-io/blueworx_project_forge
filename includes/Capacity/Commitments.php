@@ -320,6 +320,8 @@ final class Commitments {
 			);
 		}
 
+		$reach = array();
+
 		foreach ( $allocations as $allocation ) {
 			$user_id = (string) ( $allocation['user_id'] ?? '' );
 
@@ -327,7 +329,14 @@ final class Commitments {
 				continue;
 			}
 
-			$spread = Allocations::spread( $allocation, $days_by_user[ $user_id ] );
+			/*
+			 * #663. The hours are shared out over the whole of the allocation's
+			 * own days, then cut down to the days this window shows below. Shared
+			 * over the window's days alone, a stretch that runs past it would
+			 * show all of its hours on the few days inside — and a day opened
+			 * from the grid would not agree with the grid.
+			 */
+			$spread = Allocations::spread( $allocation, self::days_of( $allocation, $user_id, $days_by_user[ $user_id ], $reach ) );
 			$booked = $spread;
 
 			/*
@@ -404,6 +413,41 @@ final class Commitments {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * The days an allocation's hours are shared over: the window's own days,
+	 * unless the allocation runs outside them, when it is the person's days
+	 * across the whole of it (#663).
+	 *
+	 * @param array<string, mixed>                            $allocation One allocation.
+	 * @param string                                          $user_id    The person.
+	 * @param array<int, array<string, mixed>>                $days       Availability::by_day for the window.
+	 * @param array<string, array<int, array<string, mixed>>> $reach      Days already read, by person and stretch; by reference.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function days_of( array $allocation, string $user_id, array $days, array &$reach ): array {
+		$from = (string) ( $allocation['from'] ?? '' );
+		$to   = (string) ( $allocation['to'] ?? '' );
+
+		// A single day needs nothing but itself, wherever it falls.
+		if ( '' === $from || $from >= $to || array() === $days ) {
+			return $days;
+		}
+
+		$dates = array_map( static fn( array $day ): string => (string) ( $day['date'] ?? '' ), $days );
+
+		if ( $from >= min( $dates ) && $to <= max( $dates ) ) {
+			return $days;
+		}
+
+		$key = "{$user_id}|{$from}|{$to}";
+
+		if ( ! isset( $reach[ $key ] ) ) {
+			$reach[ $key ] = Availability::by_day( $user_id, $from, $to );
+		}
+
+		return $reach[ $key ];
 	}
 
 	/**
