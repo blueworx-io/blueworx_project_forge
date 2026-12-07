@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 namespace Blueworx\Forge\Rest;
 
+use Blueworx\Forge\Capacity\Impact;
 use Blueworx\Forge\Commerce\Assignments;
 use Blueworx\Forge\Commerce\Entries;
 use Blueworx\Forge\Commerce\Ledger;
@@ -606,6 +607,12 @@ final class WorkItemsController {
 		// #712. The cards whose evidence and open questions are read in one go.
 		ListMemo::cover( $open );
 
+		// #730. And the days they are weighed for capacity over, so everybody's
+		// commitments and hours behind all of them are read once, and which of
+		// them check support hours, so their ledger entries are read together.
+		Impact::announce( array_merge( ...array_values( $shown ) ) );
+		WorkLedger::announce( array_merge( ...array_values( $shown ) ) );
+
 		// #709. What each item waits on, when it was released and its gate
 		// records, for every site in one read each rather than one per site.
 		$shared = array(
@@ -744,6 +751,13 @@ final class WorkItemsController {
 		$site_id = (string) $site['id'];
 		$family  = Items::family_on_sites( array( $site_id ) )[ $site_id ] ?? array();
 		$shown   = Items::on_sites( array( $site_id ), $narrow )[ $site_id ] ?? array();
+
+		// #730. The days the cards are weighed for capacity over, so everybody's
+		// commitments and hours behind all of them are read once, and which of
+		// them check support hours, so their ledger entries are read together.
+		Impact::announce( $shown );
+		WorkLedger::announce( $shown );
+
 		$filters = Filters::sanitise( (array) $request->get_params() );
 		$items   = Filters::apply(
 			self::derive_across( $site_id, $shown, $family ),

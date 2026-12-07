@@ -12,6 +12,7 @@ namespace Blueworx\Forge\Meetings;
 use Blueworx\Forge\Data\Formats;
 use Blueworx\Forge\Data\Schema;
 use Blueworx\Forge\Tenancy\Ids;
+use Blueworx\Forge\Work\ListMemo;
 
 /**
  * #153, MEET-2 and MEET-5. The writing half of {@see Occurrence}.
@@ -448,11 +449,45 @@ final class Diary {
 	 * @return array<string, array<int, array<string, mixed>>> Keyed by series id.
 	 */
 	public static function stored_between( string $from, string $to, ?array $site_ids = null ): array {
-		global $wpdb;
-
 		if ( '' === $from || '' === $to || $to < $from ) {
 			return array();
 		}
+
+		// #730. Read once for the stretch a list's cards fall in, then cut to this
+		// window by the same test the query makes.
+		$reach = null === $site_ids ? ListMemo::reach_of( $from, $to ) : null;
+
+		if ( null !== $reach ) {
+			$wide = ListMemo::remember( "stored|{$reach[0]}|{$reach[1]}", static fn(): array => self::read_stored( $reach[0], $reach[1], null ) );
+			$out  = array();
+
+			foreach ( $wide as $series_id => $rows ) {
+				foreach ( $rows as $row ) {
+					$excepted = (string) $row['excepted_from'] >= $from && (string) $row['excepted_from'] <= $to;
+					$held_on  = (string) $row['on'] >= $from && (string) $row['on'] <= $to;
+
+					if ( $excepted || $held_on ) {
+						$out[ $series_id ][] = $row;
+					}
+				}
+			}
+
+			return $out;
+		}
+
+		return self::read_stored( $from, $to, $site_ids );
+	}
+
+	/**
+	 * The stored occurrences touching a window, read from the database.
+	 *
+	 * @param string                  $from     YYYY-MM-DD, inclusive.
+	 * @param string                  $to       YYYY-MM-DD, inclusive.
+	 * @param array<int, string>|null $site_ids Only these sites; null for every site.
+	 * @return array<string, array<int, array<string, mixed>>> Keyed by series id.
+	 */
+	private static function read_stored( string $from, string $to, ?array $site_ids ): array {
+		global $wpdb;
 
 		$table  = Schema::meeting_occurrences_table();
 		$window = '( ( excepted_from >= %s AND excepted_from <= %s ) OR ( on_date >= %s AND on_date <= %s ) )';

@@ -280,6 +280,35 @@ final class Ledger {
 	}
 
 	/**
+	 * The entries for many sources of one kind, in one read (#730): what
+	 * {@see self::for_source()} says for each of them, keyed by source id.
+	 * A source with no entries is absent.
+	 *
+	 * @param string             $source_type What kind of thing made them.
+	 * @param array<int, string> $source_ids  Which ones.
+	 * @return array<string, array<int, array<string, mixed>>>
+	 */
+	public static function for_sources( string $source_type, array $source_ids ): array {
+		global $wpdb;
+
+		$table = Schema::hour_ledger_table();
+		$by_id = array();
+
+		foreach ( array_chunk( array_values( array_unique( array_map( 'strval', $source_ids ) ) ), 1000 ) as $chunk ) {
+			$slots = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Table name cannot be a placeholder; the slots are built from the count above and the values are placeholders.
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE source_type = %s AND source_id IN ({$slots}) ORDER BY occurred_at ASC, id ASC", array_merge( array( $source_type ), $chunk ) ), ARRAY_A );
+
+			foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+				$by_id[ (string) $row['source_id'] ][] = self::hydrate( $row );
+			}
+		}
+
+		return $by_id;
+	}
+
+	/**
 	 * The credits a site has, in the order they should be drawn down (COMM-4).
 	 *
 	 * The reading half of {@see Entries::consumption_order()}. What is left of
