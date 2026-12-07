@@ -108,6 +108,36 @@ test('a Manager lands on Forge after signing in, and wp-admin links to it', asyn
   await context.close();
 });
 
+// #667. A Manager's sign-in lands on the Forge page, which does not send a
+// signed-out visitor to the login form: a session that has ended must still be
+// noticed there, and the form used again.
+test('a Manager whose session has ended is signed in again through the form', async ({ browser, baseURL }) => {
+  // Their own person: signing out ends that session, and the other tests' Manager keeps theirs.
+  const relog = await makePerson(admin.api, mine.client.id, 'staff', `relog${RUN}`);
+  const first = await browser.newContext({ baseURL });
+  const page = await first.newPage();
+  await signIn(page, relog.login, PASSWORD);
+  await expect(page).toHaveURL(/\/blueworx-forge\/?$/);
+
+  await page.goto('/wp-admin/profile.php');
+  await page.goto(await page.locator('#wp-admin-bar-logout a').getAttribute('href'));
+  await first.close();
+
+  const second = await browser.newContext({ baseURL });
+  const again = await second.newPage();
+  const logins = [];
+  again.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/wp-login.php')) logins.push(request.url());
+  });
+  await signIn(again, relog.login, PASSWORD);
+
+  expect(logins, 'the ended session was taken as signed in').toHaveLength(1);
+  await expect(again).toHaveURL(/\/blueworx-forge\/?$/);
+  expect(await again.evaluate(() => window.bwxForgeData?.isLoggedIn)).toBe(true);
+
+  await second.close();
+});
+
 test('the five screens are refused on the server too', async () => {
   const other = await makePerson(admin.api, mine.client.id, 'staff', `colleague${RUN}`);
 

@@ -53,19 +53,17 @@ export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = 
   if (held) {
     await context.addCookies(held.cookies);
 
-    // WordPress hands a nonce only to somebody signed in, and answers anybody
-    // else with 0: a small request that tells a good session from a stale one.
-    const nonce = await context.request.get(`${site}/wp-admin/admin-ajax.php?action=rest-nonce`);
+    // Straight to where their first login landed, and that page says whether
+    // the session still holds: no separate check, which cost a full WordPress
+    // request of its own and ate most of what reusing the session saves. A
+    // stale session is sent from wp-admin to the login form; the Forge page
+    // does not redirect, but says who it sees in `bwxForgeData`. A page that
+    // now turns them away (a Manager who has lost the role is refused Forge)
+    // answers 400 or more: then the form says where a login lands them today.
+    const landed = await page.goto(held.landing);
 
-    if (nonce.ok() && (await nonce.text()).trim() !== '0') {
-      // Where their first login landed, unless it now turns them away (a
-      // Manager who has lost the role is refused Forge): then the form says
-      // where a login lands them today.
-      const landed = await page.goto(held.landing);
-
-      if (landed && landed.status() < 400) {
-        return;
-      }
+    if (landed && landed.status() < 400 && (await signedIn(page))) {
+      return;
     }
 
     sessions.delete(key);
@@ -80,6 +78,25 @@ export async function signIn(page, user = ADMIN_USER, pass = ADMIN_PASS, site = 
     cookies: (await context.cookies()).filter((c) => !before.some((b) => b.name === c.name && b.value === c.value)),
     landing: page.url(),
   });
+}
+
+/**
+ * Whether the page `page` is on was served to a signed-in person: a wp-admin
+ * screen (WordPress sends anybody else to the login form), the Forge page when
+ * it says so, or any other page WordPress marks `logged-in`.
+ */
+async function signedIn(page) {
+  const path = new URL(page.url()).pathname;
+
+  if (path.endsWith('/wp-login.php')) {
+    return false;
+  }
+
+  if (path.includes('/wp-admin')) {
+    return true;
+  }
+
+  return page.evaluate(() => window.bwxForgeData?.isLoggedIn === true || document.body?.classList.contains('logged-in') === true);
 }
 
 /**
