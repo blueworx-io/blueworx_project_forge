@@ -394,11 +394,17 @@ final class Allocations {
 
 			$before = ( new \DateTimeImmutable( $date ) )->modify( '-1 day' )->format( 'Y-m-d' );
 
-			// No longer than the most days Availability will read in one go, so
-			// every day the hours are shared over has its availability and none
-			// of them is silently left without.
+			/*
+			 * Longer than the most days Availability will read in one go, and
+			 * the days past that would have none of the hours: they would show
+			 * as free. Nobody plans like that, so it is kept on its own day,
+			 * which can only over-state the load and never hide it.
+			 */
 			$limit = ( new \DateTimeImmutable( $own ) )->modify( '+' . ( Availability::MAX_DAYS - 1 ) . ' days' )->format( 'Y-m-d' );
-			$before = $before > $limit ? $limit : $before;
+
+			if ( $before > $limit ) {
+				return $own;
+			}
 
 			return $before < $own ? $own : $before;
 		}

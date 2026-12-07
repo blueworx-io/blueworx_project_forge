@@ -340,7 +340,7 @@ final class CapacityAllocationsTest extends TestCase {
 		}
 	}
 
-	public function test_a_stretch_is_no_longer_than_availability_can_read(): void {
+	public function test_a_stretch_longer_than_availability_can_read_stays_on_one_day(): void {
 		$allocation = Allocations::from_item(
 			$this->item(
 				array(
@@ -355,7 +355,7 @@ final class CapacityAllocationsTest extends TestCase {
 
 		$this->assertSame( Allocations::PRIMARY, $allocation['role'] );
 		$this->assertSame( '2026-09-08', $allocation['from'] );
-		$this->assertSame( '2029-09-11', $allocation['to'] );
+		$this->assertSame( '2026-09-08', $allocation['to'] );
 	}
 
 	public function test_hours_over_many_days_never_leave_a_day_below_zero(): void {
