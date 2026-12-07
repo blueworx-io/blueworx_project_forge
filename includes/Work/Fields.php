@@ -110,6 +110,8 @@ final class Fields {
 		'planned_due',
 		'review_target',
 		'release_target',
+		// #663. Ticked: each person's time runs along their stretch, not on a day.
+		'spread_time',
 		'priority',
 	);
 

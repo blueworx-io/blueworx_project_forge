@@ -127,6 +127,10 @@ export const RULES: RuleSection[] = [
         why: 'Every assignment is at most five hours and done in a single day, so spreading hours across days showed load where there was none.',
       },
       {
+        what: 'Spread time is a tick box in Who and hours, off unless ticked. On, that task\'s hours are not put on a single day: each person\'s are spread across their stretch, from their own date to the day before the next person\'s (Design to Build, Build to Review, Review to Release), over the days they work. The last person, and anybody with no date of their own, stays on one day. Who and hours lists Designer first, then Doing the work, Reviewing it and Delivering it.',
+        why: 'Some work really is done over days, and one day of load for it hides the weeks it takes; the tick makes that the exception for that task alone.',
+      },
+      {
         what: 'A task with work beneath it takes its progress and dates from that work, and can only reach Released once everything beneath it is Completed; cancelled, rejected and duplicate work beneath it doesn\'t count.',
         why: 'A parent can\'t claim to be finished while its parts aren\'t, and work that was deliberately stopped shouldn\'t hold it open forever.',
       },

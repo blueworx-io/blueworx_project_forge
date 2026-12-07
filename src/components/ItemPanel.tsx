@@ -130,10 +130,10 @@ const OUTCOME_LABEL: Record< string, string > = {
  * the review would take are one conversation (#98).
  */
 const SEATS = [
-  { field: 'primary_user_id', hours: 'hours_primary', label: 'Doing the work' },
   // #409. Optional: with nobody here the task skips Design. Hours once
-  // somebody is in it (#421).
+  // somebody is in it (#421). First, because design is where the work starts (#663).
   { field: 'designer_id', hours: 'hours_designer', label: 'Designer' },
+  { field: 'primary_user_id', hours: 'hours_primary', label: 'Doing the work' },
   { field: 'reviewer_id', hours: 'hours_review', label: 'Reviewing it' },
   { field: 'deliverer_id', hours: 'hours_delivery', label: 'Delivering it' },
 ] as const;
@@ -199,6 +199,8 @@ const ASSIGNMENT = [
   'commercial_class',
   'priority',
   ...SEATS.flatMap( ( seat ) => [ seat.field, seat.hours ] ),
+  // #663. Ticked: each person's time runs along their stretch in Capacity.
+  'spread_time',
   ...DATES.map( ( date ) => date.field ),
 ] as const;
 
@@ -2925,6 +2927,30 @@ function OneItem( {
                   </div>
                 ) ) }
 
+                { /*
+                    #663. Off, each person's hours sit on their own day. On,
+                    they are spread across the stretch from each date to the
+                    next: Design to Build, Build to Review, Review to Release.
+                 */ }
+                { 0 === ( item.assignees?.length ?? 0 ) && (
+                  <div className="bwx-field">
+                    <label htmlFor="bwx-spread_time">
+                      <input
+                        id="bwx-spread_time"
+                        type="checkbox"
+                        data-testid="bwx-spread-time"
+                        checked={ '' !== ( draft.spread_time ?? '' ) }
+                        onChange={ ( event ) => saveDraft( { spread_time: event.target.checked ? '1' : '' } ) }
+                      />{ ' ' }
+                      Spread time
+                    </label>
+                    <p className="bwx-hint">
+                      Spreads the hours across Design to Build, Build to Review and Review to Release in Capacity, instead of putting each person&apos;s on a single day.
+                    </p>
+                    { fieldError( 'spread_time' ) }
+                  </div>
+                ) }
+
               </div>
             ) }
 
@@ -3188,6 +3214,7 @@ const FIELD_LABELS: Record< string, string > = {
   planned_due: 'deliver by',
   review_target: 'review by',
   release_target: 'release by',
+  spread_time: 'spread time',
   design_url: 'design link',
   test_description: 'how to test it',
   test_steps: 'test steps',

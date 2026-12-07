@@ -555,6 +555,11 @@ final class Validate {
 			$values[ $field ] = $date;
 		}
 
+		// #663. A tick box: anything but empty is a tick.
+		if ( array_key_exists( 'spread_time', $input ) ) {
+			$values['spread_time'] = empty( $input['spread_time'] ) || 'false' === $input['spread_time'] ? 0 : 1;
+		}
+
 		/*
 		 * Every field measured in hours, checked the same way. Negative hours
 		 * are the only thing refused: zero is a real answer — "this seat has no

@@ -11,6 +11,7 @@ namespace Blueworx\Forge\Capacity;
 
 use Blueworx\Forge\Recurring\Reminders;
 use Blueworx\Forge\Work\ClientReviewer;
+use Blueworx\Forge\Work\Fields;
 use Blueworx\Forge\Work\Stages;
 
 /**
@@ -325,6 +326,18 @@ final class Allocations {
 			 */
 			$own = (string) ( $item[ $columns[3] ] ?? '' );
 			$day = '' !== $own ? $own : $window[1];
+			$end = $day;
+
+			/*
+			 * #663. A ticked item is the one exception: the seat's time runs
+			 * from its own date to the day before the next person's, so each
+			 * stretch between the stages carries its person's time. The last
+			 * seat has nothing after it, and a seat with no date of its own
+			 * has no stretch to run along, so both stay on their day.
+			 */
+			if ( ! empty( $item['spread_time'] ) && '' !== $own ) {
+				$end = self::stretch_end( $item, $columns[3], $own );
+			}
 
 			$out[] = array(
 				'item_id'        => (string) ( $item['id'] ?? '' ),
@@ -344,12 +357,40 @@ final class Allocations {
 				'covering'       => '' !== $cover ? $seat : '',
 				'hours'          => $hours,
 				'from'           => $day,
-				'to'             => $day,
+				'to'             => $end,
 				'status'         => $status,
 			);
 		}
 
 		return $out;
+	}
+
+	/**
+	 * The last day of a seat's stretch when its item spreads time (#663): the
+	 * day before the next person's date, so the stretches do not overlap.
+	 *
+	 * @param array<string, mixed> $item  A hydrated work item.
+	 * @param string               $field The seat's date column.
+	 * @param string               $own   The seat's own date.
+	 * @return string YYYY-MM-DD; the seat's own date when no later date follows.
+	 */
+	private static function stretch_end( array $item, string $field, string $own ): string {
+		$order = Fields::DATE_ORDER;
+		$after = array_slice( $order, (int) array_search( $field, $order, true ) + 1 );
+
+		foreach ( $after as $next ) {
+			$date = (string) ( $item[ $next ] ?? '' );
+
+			if ( '' === $date || $date <= $own ) {
+				continue;
+			}
+
+			$before = ( new \DateTimeImmutable( $date ) )->modify( '-1 day' )->format( 'Y-m-d' );
+
+			return $before < $own ? $own : $before;
+		}
+
+		return $own;
 	}
 
 	/**
