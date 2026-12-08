@@ -64,15 +64,20 @@ final class Position {
 	 * @return array{available: float, committed: float, completed: float, remaining: float, band: string}
 	 */
 	public static function calculate( float $available, float $committed, bool $recorded, float $completed = 0.0 ): array {
+		/*
+		 * The two figures are added before they are rounded to be shown: 20.004
+		 * hours still to do and 20.004 finished are 40.008 against forty, over,
+		 * though each shows as twenty (#663). The comparison is cleaned only of
+		 * floating-point dust.
+		 */
 		$available = round( $available, 2 );
-		$committed = round( $committed, 2 );
-		$completed = round( $completed, 2 );
-		$used      = round( $committed + $completed, 2 );
+		$used      = round( $committed + $completed, 6 );
 
 		return array(
 			'available' => $available,
-			'committed' => $committed,
-			'completed' => $completed,
+			'committed' => round( $committed, 2 ),
+			'completed' => round( $completed, 2 ),
+			'used'      => round( $used, 2 ),
 			'remaining' => round( $available - $used, 2 ),
 			'band'      => self::band( $available, $used, $recorded ),
 		);
@@ -227,7 +232,7 @@ final class Position {
 			$tasks = array();
 
 			foreach ( $gathered['allocations'] ?? array() as $allocation ) {
-				$hours = round( (float) ( $allocation['by_day'][ $date ] ?? 0 ), 4 );
+				$hours = round( (float) ( $allocation['by_day'][ $date ] ?? 0 ), 8 );
 
 				if ( $hours > 0 ) {
 					$tasks[] = array(
@@ -242,7 +247,7 @@ final class Position {
 
 			$over[] = array(
 				'date'      => $date,
-				'used'      => round( $position['committed'] + $position['completed'], 2 ),
+				'used'      => $position['used'],
 				'available' => $position['available'],
 				'tasks'     => $tasks,
 			);

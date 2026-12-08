@@ -122,8 +122,9 @@ final class UpNextSpeedTest extends TestCase {
 		);
 
 		// A released card's old dates would have stretched the up-next card's
-		// read back over a year, and across today.
-		$this->assertSame( array( '2027-03-05', '2027-03-05' ), ListMemo::reach_of( '2027-03-05', '2027-03-05' ) );
+		// read back over a year, and across today. The card is weighed over whole
+		// weeks, so the days read are its week, Monday to Sunday (#663).
+		$this->assertSame( array( '2027-03-01', '2027-03-07' ), ListMemo::reach_of( '2027-03-05', '2027-03-05' ) );
 		$this->assertNull( ListMemo::reach_of( '2026-01-09', '2026-01-09' ) );
 	}
 

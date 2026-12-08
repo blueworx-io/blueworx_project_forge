@@ -93,14 +93,14 @@ final class CapacityCommitmentsTest extends TestCase {
 			);
 		}
 
-		$allocation          = $this->allocation( 'usr_a', 1.0, 'cli_1' );
+		$allocation          = $this->allocation( 'usr_a', 0.01, 'cli_1' );
 		$allocation['from']  = '2026-09-01';
 		$allocation['to']    = gmdate( 'Y-m-d', strtotime( '2026-09-01 +1299 days' ) );
 		$gathered            = Commitments::gather( array( $allocation ), array( 'usr_a' => $days ), '2026-08-01' );
 		$by_day              = $gathered['usr_a']['by_day'];
 
 		$this->assertCount( 1300, $by_day );
-		$this->assertEqualsWithDelta( 1.0, array_sum( $by_day ), 0.0001 );
+		$this->assertEqualsWithDelta( 0.01, array_sum( $by_day ), 0.0000001 );
 		$this->assertGreaterThan( 0.0, min( $by_day ), 'no day is rounded away to nothing' );
 	}
 

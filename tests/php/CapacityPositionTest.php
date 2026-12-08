@@ -40,6 +40,13 @@ final class CapacityPositionTest extends TestCase {
 		$this->assertSame( Position::OVER, $position['band'] );
 	}
 
+	public function test_booked_and_finished_hours_are_added_before_they_are_rounded(): void {
+		$position = Position::calculate( 40.0, 20.004, true, 20.004 );
+
+		$this->assertSame( Position::OVER, $position['band'], 'forty and eight thousandths is over forty' );
+		$this->assertSame( 40.01, $position['used'] );
+	}
+
 	public function test_a_person_nobody_has_set_up_is_not_a_person_with_no_room(): void {
 		$position = Position::calculate( 0.0, 0.0, false );
 

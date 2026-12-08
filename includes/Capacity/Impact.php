@@ -60,7 +60,7 @@ final class Impact {
 	/**
 	 * The weeks one stretch of a long window covers (#663): inside what
 	 * Availability reads in one go, what Periods makes weeks of, and the thousand
-	 * days a daily schedule is read for at a time.
+	 * days a daily schedule is read for at a time: 994 days, Monday to Sunday.
 	 */
 	public const STRETCH_WEEKS = 142;
 
@@ -85,6 +85,7 @@ final class Impact {
 
 		$windows = array();
 		$people  = array();
+		$today   = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
 
 		foreach ( $items as $item ) {
 			// Only cards whose next move asks about capacity: a released card's
@@ -99,7 +100,11 @@ final class Impact {
 				continue;
 			}
 
-			$windows[] = array( (string) min( array_column( $proposed, 'from' ) ), (string) max( array_column( $proposed, 'to' ) ) );
+			// The same whole-week stretches a card is weighed over (#663), or the
+			// reads shared here would not be the reads it asks for.
+			foreach ( self::stretches_of( $proposed, $today ) as $stretch ) {
+				$windows[] = $stretch;
+			}
 
 			foreach ( array_column( $proposed, 'user_id' ) as $person ) {
 				$people[ (string) $person ] = true;
@@ -176,9 +181,14 @@ final class Impact {
 		$from = (string) min( array_column( $proposed, 'from' ) );
 		$to   = (string) max( array_column( $proposed, 'to' ) );
 
+		if ( '' === $from || '' === $to ) {
+			return self::nothing();
+		}
+
 		$user_ids = array_values( array_unique( array_column( $proposed, 'user_id' ) ) );
 		$people   = $user_ids;
 		sort( $people );
+		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
 
 		/*
 		 * #663. Spread time can run an item for years, past what one read of
@@ -189,7 +199,7 @@ final class Impact {
 		 */
 		$over = array();
 
-		foreach ( self::stretches_of( $proposed ) as $stretch ) {
+		foreach ( self::stretches_of( $proposed, $today ) as $stretch ) {
 			$from_of = $stretch[0];
 			$to_of   = $stretch[1];
 
@@ -201,7 +211,8 @@ final class Impact {
 				ListMemo::remember_unless_shared( "commitments|{$from_of}|{$to_of}", $from_of, $to_of, static fn(): array => Commitments::live( $from_of, $to_of ) ),
 				ListMemo::remember( 'availability|' . implode( ',', $people ) . "|{$from_of}|{$to_of}", static fn(): array => Availability::for_people( $user_ids, $from_of, $to_of ) ),
 				$from_of,
-				$to_of
+				$to_of,
+				$today
 			);
 
 			foreach ( $part['over'] as $entry ) {
@@ -224,17 +235,53 @@ final class Impact {
 	}
 
 	/**
-	 * The stretches that weigh a set of allocations: each one's own days, cut
-	 * as {@see self::stretches()} does, with the same stretch kept once.
+	 * The stretches that weigh a set of allocations (#663).
+	 *
+	 * Each allocation's own days, taken out to whole weeks Monday to Sunday: a
+	 * week is weighed whole or not at all. Work still to do on days that have
+	 * gone lands on today, so an allocation wholly in the past is weighed
+	 * through today's week. Ranges that sit close together share a read, as
+	 * the window of an ordinary item always has; a long one is cut as
+	 * {@see self::stretches()} does.
 	 *
 	 * @param array<int, array<string, mixed>> $proposed What an item would commit.
+	 * @param string                           $today    YYYY-MM-DD.
 	 * @return array<int, array{0: string, 1: string}>
 	 */
-	public static function stretches_of( array $proposed ): array {
-		$all = array();
+	public static function stretches_of( array $proposed, string $today ): array {
+		$ranges = array();
 
 		foreach ( $proposed as $allocation ) {
-			foreach ( self::stretches( (string) ( $allocation['from'] ?? '' ), (string) ( $allocation['to'] ?? '' ) ) as $stretch ) {
+			$from = (string) ( $allocation['from'] ?? '' );
+			$to   = (string) ( $allocation['to'] ?? '' );
+
+			if ( '' === $from || '' === $to ) {
+				continue;
+			}
+
+			$to       = $to < $today ? $today : $to;
+			$ranges[] = array( self::monday_of( $from ), self::sunday_of( $to ) );
+		}
+
+		usort( $ranges, static fn( array $a, array $b ): int => $a <=> $b );
+
+		$groups = array();
+
+		foreach ( $ranges as $range ) {
+			$last = count( $groups ) - 1;
+
+			if ( $last >= 0 && self::days_between( $groups[ $last ][0], max( $groups[ $last ][1], $range[1] ) ) < self::STRETCH_WEEKS * 7 ) {
+				$groups[ $last ][1] = max( $groups[ $last ][1], $range[1] );
+				continue;
+			}
+
+			$groups[] = $range;
+		}
+
+		$all = array();
+
+		foreach ( $groups as $group ) {
+			foreach ( self::stretches( $group[0], $group[1] ) as $stretch ) {
 				$all[ $stretch[0] . '|' . $stretch[1] ] = $stretch;
 			}
 		}
@@ -243,8 +290,32 @@ final class Impact {
 	}
 
 	/**
+	 * The Monday of the week a date falls in.
+	 *
+	 * @param string $date YYYY-MM-DD.
+	 * @return string
+	 */
+	private static function monday_of( string $date ): string {
+		$midnight = (int) strtotime( $date . ' 00:00:00 UTC' );
+
+		return gmdate( 'Y-m-d', $midnight - ( ( (int) gmdate( 'N', $midnight ) - 1 ) * DAY_IN_SECONDS ) );
+	}
+
+	/**
+	 * The Sunday of the week a date falls in.
+	 *
+	 * @param string $date YYYY-MM-DD.
+	 * @return string
+	 */
+	private static function sunday_of( string $date ): string {
+		$midnight = (int) strtotime( $date . ' 00:00:00 UTC' );
+
+		return gmdate( 'Y-m-d', $midnight + ( ( 7 - (int) gmdate( 'N', $midnight ) ) * DAY_IN_SECONDS ) );
+	}
+
+	/**
 	 * A window cut into stretches Availability and Periods each read whole
-	 * (#663): about three years, each ending on a Sunday. A window longer than
+	 * (#663): about three years, each from a Monday to a Sunday. A window longer than
 	 * a few of those is a mistyped year, and what is past them is not weighed.
 	 *
 	 * @param string $from YYYY-MM-DD, inclusive.
@@ -259,10 +330,12 @@ final class Impact {
 			return $out;
 		}
 
+		$start = self::monday_of( $from );
+		$to    = self::sunday_of( $to );
+
 		for ( $made = 0; $made < self::MAX_STRETCHES && $start <= $to; $made++ ) {
 			$midnight = (int) strtotime( $start . ' 00:00:00 UTC' );
-			$sunday   = $midnight + ( ( 7 - (int) gmdate( 'N', $midnight ) ) * DAY_IN_SECONDS );
-			$end      = gmdate( 'Y-m-d', $sunday + ( self::STRETCH_WEEKS - 1 ) * 7 * DAY_IN_SECONDS );
+			$end      = gmdate( 'Y-m-d', $midnight + ( ( self::STRETCH_WEEKS * 7 ) - 1 ) * DAY_IN_SECONDS );
 			$end      = $end < $to ? $end : $to;
 			$out[]    = array( $start, $end );
 			$start    = gmdate( 'Y-m-d', (int) strtotime( $end . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
@@ -317,6 +390,7 @@ final class Impact {
 			return self::nothing();
 		}
 
+		$today   = '' === $today ? ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' ) : $today;
 		$item_id = (string) ( $proposed[0]['item_id'] ?? '' );
 
 		/*
@@ -334,9 +408,13 @@ final class Impact {
 		);
 
 		$committed = Commitments::gather( array_merge( $others, $proposed ), $days_by_user, $today );
-		$weeks     = Periods::weeks( $from, $to );
-		$over      = array();
-		$seen      = array();
+
+		// What this item alone asks of each person, by day, worked out the same
+		// way: a week is only made over by it where it puts hours in.
+		$mine  = Commitments::gather( $proposed, $days_by_user, $today );
+		$weeks = Periods::weeks( $from, $to );
+		$over  = array();
+		$seen  = array();
 
 		foreach ( $proposed as $allocation ) {
 			$user_id = (string) $allocation['user_id'];
@@ -354,21 +432,16 @@ final class Impact {
 			// Finished work used its days (#384), so it takes up room here too.
 			$done = (array) ( $committed[ $user_id ]['completed_by_day'] ?? array() );
 
-			// #663. Only the weeks this task books this person in: a week where it
-			// asks nothing of them is not made over by it.
-			$ranges = array();
-
-			foreach ( $proposed as $one ) {
-				if ( (string) $one['user_id'] === $user_id ) {
-					$ranges[] = array( (string) $one['from'], (string) $one['to'] );
-				}
-			}
+			// #663. Only the weeks this task puts hours on this person in: a week
+			// where it asks nothing of them (leave, or somebody else's seat) is
+			// not made over by it.
+			$asked = (array) ( $mine[ $user_id ]['by_day'] ?? array() );
 
 			foreach ( $weeks as $week ) {
 				$booked = false;
 
-				foreach ( $ranges as $range ) {
-					if ( $range[0] <= $week['to'] && $range[1] >= $week['from'] ) {
+				foreach ( $asked as $date => $hours ) {
+					if ( (string) $date >= $week['from'] && (string) $date <= $week['to'] && $hours > 0 ) {
 						$booked = true;
 						break;
 					}
@@ -389,7 +462,7 @@ final class Impact {
 					'week_from' => $week['from'],
 					'week_to'   => $week['to'],
 					'available' => $position['available'],
-					'committed' => round( $position['committed'] + $position['completed'], 2 ),
+					'committed' => $position['used'],
 					'excess'    => round( 0 - $position['remaining'], 2 ),
 				);
 			}
