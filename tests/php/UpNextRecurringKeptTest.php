@@ -29,17 +29,26 @@ final class UpNextRecurringKeptTest extends TestCase {
 	private $saved;
 
 	/**
+	 * The moment every date in a test is counted from, read once so midnight
+	 * falling mid-test cannot give two calls different days.
+	 *
+	 * @var int
+	 */
+	private int $now = 0;
+
+	/**
 	 * A date some days from today, so the test never depends on the day it runs.
 	 *
 	 * @param int $days Days from today.
 	 * @return string
 	 */
 	private function day( int $days ): string {
-		return gmdate( 'Y-m-d', time() + $days * DAY_IN_SECONDS );
+		return gmdate( 'Y-m-d', $this->now + $days * DAY_IN_SECONDS );
 	}
 
 	protected function setUp(): void {
 		$this->saved = $GLOBALS['wpdb'];
+		$this->now   = time();
 
 		$GLOBALS['wpdb'] = new class( $this->day( 1 ) ) extends BWX_Forge_Test_Wpdb {
 
@@ -178,6 +187,25 @@ final class UpNextRecurringKeptTest extends TestCase {
 		}
 
 		$this->assertCount( 1, ( new ReflectionProperty( ListMemo::class, 'latest' ) )->getValue(), 'a window for every day seen is not kept' );
+	}
+
+	public function test_the_previous_window_is_let_go_before_the_next_is_worked_out(): void {
+		ListMemo::start();
+
+		ListMemo::remember_latest( 'first', static fn(): array => array( 'first' ) );
+
+		$held = null;
+
+		ListMemo::remember_latest(
+			'second',
+			static function () use ( &$held ): array {
+				$held = array_keys( ( new ReflectionProperty( ListMemo::class, 'latest' ) )->getValue() );
+
+				return array( 'second' );
+			}
+		);
+
+		$this->assertSame( array(), $held, 'two windows of schedule days are never held at once' );
 	}
 
 	public function test_a_cards_workload_still_counts_the_days_a_schedule_will_cost(): void {

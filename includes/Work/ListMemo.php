@@ -351,7 +351,12 @@ final class ListMemo {
 		}
 
 		if ( ! array_key_exists( $key, self::$latest ) ) {
-			self::$latest = array( $key => $work() );
+			// Let the last window go before working the next out, so two are
+			// never held at once.
+			self::$latest = array();
+			$answer       = $work();
+
+			self::$latest = array( $key => $answer );
 		}
 
 		return self::$latest[ $key ];
