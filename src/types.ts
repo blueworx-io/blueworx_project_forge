@@ -227,6 +227,8 @@ export interface CapacityPosition {
   available: number;
   committed: number;
   completed: number;
+  /** Both added before they are rounded, so every view counts the same total. */
+  used?: number;
   remaining: number;
   band: CapacityBand;
 }

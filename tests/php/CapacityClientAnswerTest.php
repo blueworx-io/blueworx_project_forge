@@ -42,6 +42,18 @@ final class CapacityClientAnswerTest extends TestCase {
 		$this->assertSame( ClientAnswer::ROOM, $band );
 	}
 
+	public function test_booked_and_finished_fractions_are_counted_as_one_total(): void {
+		// 2.024 still to do and 2.024 done are 4.048: 4.05 against 4.04, over.
+		// Rounded one by one they would read 4.04, and tight.
+		$band = ClientAnswer::band(
+			array(
+				'usr_a' => Position::calculate( 4.04, 2.024, true, 2.024 ),
+			)
+		);
+
+		$this->assertSame( ClientAnswer::NONE, $band );
+	}
+
 	public function test_a_nearly_full_studio_is_tight(): void {
 		$band = ClientAnswer::band(
 			array(

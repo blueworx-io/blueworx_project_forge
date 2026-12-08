@@ -133,7 +133,7 @@ function reasonWord( reason: string ): string {
  * there is more than fits, each keeps its proportion of the whole.
  */
 function fill( position: CapacityPosition ): { done: number; todo: number } {
-  const used = position.committed + position.completed;
+  const used = position.used ?? position.committed + position.completed;
 
   if ( used <= 0 ) {
     return { done: 0, todo: 0 };
@@ -462,7 +462,7 @@ function Figures( { position }: { position: CapacityPosition } ) {
       className="bwx-capacity-figures"
       title={ `${ durationLabel( position.committed ) } still to do, ${ durationLabel( position.completed ) } done, of ${ durationLabel( position.available ) }` }
     >
-      <span className="bwx-capacity-committed">{ durationLabel( position.committed + position.completed ) }</span>
+      <span className="bwx-capacity-committed">{ durationLabel( position.used ?? position.committed + position.completed ) }</span>
       { /* #650. Time that is all finished says so, rather than reading as open time. */ }
       { allDone( position ) && (
         <span className="bwx-capacity-all-done" data-testid="bwx-capacity-all-done">

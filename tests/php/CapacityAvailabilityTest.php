@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 use Blueworx\Forge\Capacity\Availability;
 use Blueworx\Forge\Capacity\Patterns;
 use Blueworx\Forge\Capacity\Unavailability;
+use Blueworx\Forge\Work\ListMemo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -306,6 +307,36 @@ final class CapacityAvailabilityTest extends TestCase {
 		$this->assertSame( '2026-01-01', $dates[0] );
 		$this->assertSame( '2031-01-01', $dates[ count( $dates ) - 1 ] );
 		$this->assertSame( $dates, array_values( array_unique( $dates ) ) );
+	}
+
+	/**
+	 * Long tasks that overlap read a person's patterns once, and the same days
+	 * once, for the whole list (#663).
+	 */
+	public function test_long_reads_on_a_list_share_what_they_read(): void {
+		ListMemo::start();
+		$GLOBALS['bwx_forge_test_calls'] = array();
+
+		Availability::across( 'usr_a', '2026-01-05', '2030-01-05' );
+		Availability::across( 'usr_a', '2026-01-05', '2030-01-05' );
+		Availability::across( 'usr_a', '2027-01-04', '2031-01-04' );
+
+		$queries = count( array_filter( $GLOBALS['bwx_forge_test_calls'], static fn( array $call ): bool => 'get_results' === $call[0] ) );
+		ListMemo::stop();
+
+		// The patterns once, and the days away once for each distinct stretch.
+		$this->assertSame( 3, $queries );
+	}
+
+	/**
+	 * A read that ends in the last days of the year 9999 stops at its end
+	 * rather than turning into a date that sorts before it (#663).
+	 */
+	public function test_a_period_ending_in_year_9999_ends(): void {
+		$days = Availability::across( 'usr_a', '9999-01-01', '9999-12-31' );
+
+		$this->assertCount( 365, $days );
+		$this->assertSame( '9999-12-31', $days[ count( $days ) - 1 ]['date'] );
 	}
 
 	/**

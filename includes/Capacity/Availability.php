@@ -88,17 +88,35 @@ final class Availability {
 	 * @return array<int, array{date: string, hours: float, base_hours: float, reason: string}>
 	 */
 	public static function across( string $user_id, string $from, string $to ): array {
-		$out  = array();
-		$turn = $from;
-
-		while ( '' !== $turn && $turn <= $to ) {
-			$end  = gmdate( 'Y-m-d', (int) strtotime( $turn . ' 00:00:00 UTC' ) + ( self::MAX_DAYS - 1 ) * DAY_IN_SECONDS );
-			$end  = $end < $to ? $end : $to;
-			$out  = array_merge( $out, self::by_day( $user_id, $turn, $end ) );
-			$turn = gmdate( 'Y-m-d', (int) strtotime( $end . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
+		if ( '' === $user_id || '' === $from || '' === $to ) {
+			return array();
 		}
 
-		return $out;
+		// Once per list for the same person and days, and the person's patterns
+		// once however many stretches ask: a card's long tasks overlap, and each
+		// would otherwise read the same rows again (#663).
+		return ListMemo::remember(
+			"across|{$user_id}|{$from}|{$to}",
+			static function () use ( $user_id, $from, $to ): array {
+				$patterns = ListMemo::remember( "patterns-of|{$user_id}", static fn(): array => Patterns::history( $user_id ) );
+				$away     = Unavailability::overlapping( $user_id, $from, $to );
+
+				// Compared as moments, not as text: a date past the year 9999 does
+				// not sort as one, and the turns would never end.
+				$last = (int) strtotime( $to . ' 00:00:00 UTC' );
+				$turn = (int) strtotime( $from . ' 00:00:00 UTC' );
+				$out  = array();
+
+				while ( $turn <= $last ) {
+					$end  = min( $turn + ( self::MAX_DAYS - 1 ) * DAY_IN_SECONDS, $last );
+					$part = self::calculate( $patterns, $away, gmdate( 'Y-m-d', $turn ), gmdate( 'Y-m-d', $end ) );
+					$out  = array_merge( $out, $part );
+					$turn = $end + DAY_IN_SECONDS;
+				}
+
+				return $out;
+			}
+		);
 	}
 
 	/**
@@ -168,6 +186,12 @@ final class Availability {
 
 		while ( $day <= $to && $seen < self::MAX_DAYS ) {
 			$days[] = self::one_day( $patterns, $day, $off );
+
+			// The last day asked for is the last day read: the day after the
+			// year 9999 is written with five digits, which sorts before it.
+			if ( $day === $to ) {
+				break;
+			}
 
 			$day = gmdate( 'Y-m-d', (int) strtotime( $day . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 			++$seen;
