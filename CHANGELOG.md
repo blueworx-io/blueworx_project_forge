@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.240.1] - 2026-12-08
+
+### Fixed
+
+- A recurring task that was ticked off and then sent back or reopened now shows on your task list again. Before, the old ticks stayed on it, so Forge still treated it as done and hid it from Today (#741).
+
 ## [2.240.0] - 2026-12-07
 
 ### Added
