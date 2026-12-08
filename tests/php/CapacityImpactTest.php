@@ -106,11 +106,62 @@ final class CapacityImpactTest extends TestCase {
 		$this->assertSame( '2031-09-08', $stretches[1][1] );
 		$this->assertSame( '7', gmdate( 'N', (int) strtotime( $stretches[0][1] ) ) );
 		$this->assertSame( gmdate( 'Y-m-d', (int) strtotime( $stretches[0][1] . ' +1 day' ) ), $stretches[1][0] );
-		$this->assertLessThanOrEqual( 1100, ( (int) strtotime( $stretches[0][1] ) - (int) strtotime( $stretches[0][0] ) ) / DAY_IN_SECONDS + 1 );
+		$this->assertLessThanOrEqual( 1000, ( (int) strtotime( $stretches[0][1] ) - (int) strtotime( $stretches[0][0] ) ) / DAY_IN_SECONDS + 1 );
 	}
 
 	public function test_a_mistyped_year_is_not_weighed_without_end(): void {
 		$this->assertLessThanOrEqual( Impact::MAX_STRETCHES, count( Impact::stretches( '2026-09-07', '2206-09-07' ) ) );
+	}
+
+	public function test_two_long_seats_are_each_weighed_to_their_own_end(): void {
+		$proposed = Allocations::proposed(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-08',
+					'review_target'  => '2033-09-08',
+					'release_target' => '2040-09-08',
+					'deliverer_id'   => 'usr_c',
+					'hours_delivery' => 2.0,
+				)
+			)
+		);
+		$ends     = array_column( Impact::stretches_of( $proposed ), 1 );
+
+		$this->assertContains( '2033-09-07', $ends, 'the build seat is weighed to its end' );
+		$this->assertContains( '2040-09-08', $ends, 'the last seat is too' );
+	}
+
+	public function test_a_week_the_job_does_not_book_a_person_in_is_not_made_over_by_it(): void {
+		$days = $this->days( '2026-09-07', 14 );
+
+		// usr_a is booked only in the first week; usr_b's own work fills the second.
+		$impact = Impact::assess(
+			Allocations::proposed( $this->item( array( 'hours_primary' => 8.0, 'planned_due' => '2026-09-08', 'review_target' => '2026-09-15', 'hours_review' => 0.0 ) ) ),
+			array(
+				array(
+					'item_id'        => 'wrk_other',
+					'title'          => 'Other',
+					'client_id'      => 'cli_x',
+					'client_site_id' => 'sit_x',
+					'role'           => 'primary',
+					'user_id'        => 'usr_a',
+					'hours'          => 80.0,
+					'from'           => '2026-09-14',
+					'to'             => '2026-09-14',
+					'status'         => 'to-do',
+				),
+			),
+			array(
+				'usr_a' => $days,
+				'usr_b' => $days,
+			),
+			'2026-09-07',
+			'2026-09-20',
+			'2026-09-07'
+		);
+
+		$this->assertSame( array(), $impact['over'], 'the second week is full, but this job asks nothing of usr_a in it' );
 	}
 
 	public function test_a_job_that_fits_over_books_nobody(): void {

@@ -227,7 +227,7 @@ final class Position {
 			$tasks = array();
 
 			foreach ( $gathered['allocations'] ?? array() as $allocation ) {
-				$hours = round( (float) ( $allocation['by_day'][ $date ] ?? 0 ), 2 );
+				$hours = round( (float) ( $allocation['by_day'][ $date ] ?? 0 ), 4 );
 
 				if ( $hours > 0 ) {
 					$tasks[] = array(

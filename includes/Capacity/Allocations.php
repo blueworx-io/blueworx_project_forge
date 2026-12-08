@@ -471,21 +471,21 @@ final class Allocations {
 		}
 
 		/*
-		 * Whole hundredths, shared out: every day takes the same share and the
-		 * odd hundredths are scattered evenly along the days rather than piled
+		 * Whole ten-thousandths of an hour, shared out: every day takes the same share and the
+		 * odd ten-thousandths are scattered evenly along the days rather than piled
 		 * on the last few, so the days always add back up to the hours that were
 		 * committed, none of them is ever below zero (four hours over forty-two
 		 * days once left a day at minus 0.10), and a few hours over years do not
 		 * all land at the far end (#663).
 		 */
 		$count  = count( $working );
-		$cents  = (int) round( $hours * 100 );
+		$cents  = (int) round( $hours * 10000 );
 		$spread = array();
 		$given  = 0;
 
 		foreach ( $working as $index => $date ) {
 			$until           = intdiv( $cents * ( $index + 1 ), $count );
-			$spread[ $date ] = round( ( $until - $given ) / 100, 2 );
+			$spread[ $date ] = round( ( $until - $given ) / 10000, 4 );
 			$given           = $until;
 		}
 

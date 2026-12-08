@@ -394,7 +394,7 @@ final class Commitments {
 			$spread = $shown;
 
 			foreach ( $spread as $date => $hours ) {
-				$out[ $user_id ][ $series ][ $date ] = round( ( $out[ $user_id ][ $series ][ $date ] ?? 0.0 ) + $hours, 2 );
+				$out[ $user_id ][ $series ][ $date ] = round( ( $out[ $user_id ][ $series ][ $date ] ?? 0.0 ) + $hours, 4 );
 			}
 
 			$out[ $user_id ]['allocations'][] = array_merge(
@@ -404,7 +404,7 @@ final class Commitments {
 					'by_day' => $spread,
 				)
 			);
-			$out[ $user_id ][ $total ]        = round( $out[ $user_id ][ $total ] + array_sum( $spread ), 2 );
+			$out[ $user_id ][ $total ]        = round( $out[ $user_id ][ $total ] + array_sum( $spread ), 4 );
 		}
 
 		foreach ( array_keys( $out ) as $user_id ) {
@@ -506,7 +506,7 @@ final class Commitments {
 		$dates = array_map( static fn( array $day ): string => (string) ( $day['date'] ?? '' ), $days );
 
 		if ( $late > 0 && in_array( $today, $dates, true ) ) {
-			$spread[ $today ] = round( ( $spread[ $today ] ?? 0.0 ) + $late, 2 );
+			$spread[ $today ] = round( ( $spread[ $today ] ?? 0.0 ) + $late, 4 );
 			ksort( $spread );
 		}
 

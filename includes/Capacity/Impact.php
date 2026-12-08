@@ -59,9 +59,10 @@ final class Impact {
 
 	/**
 	 * The weeks one stretch of a long window covers (#663): inside what
-	 * Availability reads in one go and what Periods makes weeks of.
+	 * Availability reads in one go, what Periods makes weeks of, and the thousand
+	 * days a daily schedule is read for at a time.
 	 */
-	public const STRETCH_WEEKS = 156;
+	public const STRETCH_WEEKS = 142;
 
 	/**
 	 * The most stretches one window is weighed in: about twelve years.
@@ -181,13 +182,14 @@ final class Impact {
 
 		/*
 		 * #663. Spread time can run an item for years, past what one read of
-		 * availability or one run of weeks covers. It is weighed a stretch at a
-		 * time, each ending on a Sunday so no week is split, and what is over
-		 * in any of them is over.
+		 * availability or one run of weeks covers. Each seat's own days are
+		 * weighed a stretch at a time, so two long seats are both weighed to
+		 * the end and the years between them are not, and what is over in any
+		 * stretch is over.
 		 */
 		$over = array();
 
-		foreach ( self::stretches( $from, $to ) as $stretch ) {
+		foreach ( self::stretches_of( $proposed ) as $stretch ) {
 			$from_of = $stretch[0];
 			$to_of   = $stretch[1];
 
@@ -202,8 +204,13 @@ final class Impact {
 				$to_of
 			);
 
-			$over = array_merge( $over, $part['over'] );
+			foreach ( $part['over'] as $entry ) {
+				// A week two stretches both reach is over once, not twice.
+				$over[ $entry['user_id'] . '|' . $entry['week_from'] ] ??= $entry;
+			}
 		}
+
+		$over = array_values( $over );
 
 		return self::named(
 			array(
@@ -214,6 +221,25 @@ final class Impact {
 				),
 			)
 		);
+	}
+
+	/**
+	 * The stretches that weigh a set of allocations: each one's own days, cut
+	 * as {@see self::stretches()} does, with the same stretch kept once.
+	 *
+	 * @param array<int, array<string, mixed>> $proposed What an item would commit.
+	 * @return array<int, array{0: string, 1: string}>
+	 */
+	public static function stretches_of( array $proposed ): array {
+		$all = array();
+
+		foreach ( $proposed as $allocation ) {
+			foreach ( self::stretches( (string) ( $allocation['from'] ?? '' ), (string) ( $allocation['to'] ?? '' ) ) as $stretch ) {
+				$all[ $stretch[0] . '|' . $stretch[1] ] = $stretch;
+			}
+		}
+
+		return array_values( $all );
 	}
 
 	/**
@@ -228,6 +254,10 @@ final class Impact {
 	public static function stretches( string $from, string $to ): array {
 		$out   = array();
 		$start = $from;
+
+		if ( '' === $from || '' === $to ) {
+			return $out;
+		}
 
 		for ( $made = 0; $made < self::MAX_STRETCHES && $start <= $to; $made++ ) {
 			$midnight = (int) strtotime( $start . ' 00:00:00 UTC' );
@@ -324,7 +354,30 @@ final class Impact {
 			// Finished work used its days (#384), so it takes up room here too.
 			$done = (array) ( $committed[ $user_id ]['completed_by_day'] ?? array() );
 
+			// #663. Only the weeks this task books this person in: a week where it
+			// asks nothing of them is not made over by it.
+			$ranges = array();
+
+			foreach ( $proposed as $one ) {
+				if ( (string) $one['user_id'] === $user_id ) {
+					$ranges[] = array( (string) $one['from'], (string) $one['to'] );
+				}
+			}
+
 			foreach ( $weeks as $week ) {
+				$booked = false;
+
+				foreach ( $ranges as $range ) {
+					if ( $range[0] <= $week['to'] && $range[1] >= $week['from'] ) {
+						$booked = true;
+						break;
+					}
+				}
+
+				if ( ! $booked ) {
+					continue;
+				}
+
 				$position = Position::over( $days, $by_day, $week['from'], $week['to'], $done );
 
 				if ( Position::OVER !== $position['band'] ) {

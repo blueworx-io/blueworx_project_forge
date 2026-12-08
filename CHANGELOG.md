@@ -12,7 +12,7 @@ commits and pull requests.
 
 ### Fixed
 
-- Spread time no longer leaves the later workdays of a long task unbooked. A stretch longer than about three years used to be put back on a single day; it is now spread across all of its days, and only a stretch of more than about ten years (a mistyped year) stays on one day. A few hours spread over years are now shared along the whole stretch instead of landing on its last days, and the check when a task is moved into Up Next or In Development now weighs the whole stretch, not only the first three years (#663).
+- Spread time no longer leaves the later workdays of a long task unbooked. A stretch longer than about three years used to be put back on a single day; it is now spread across all of its days, and only a stretch of more than about ten years (a mistyped year) stays on one day. A few hours spread over years are now shared along the whole stretch instead of landing on its last days, and the check when a task is moved into Up Next or In Development now weighs each person's whole stretch, not only the first three years, and only the weeks the task actually books them in. Small shares of an hour are kept to the ten-thousandth, so they are no longer rounded away when a week is added up (#663).
 
 ## [2.240.0] - 2026-12-07
 
