@@ -31,6 +31,12 @@ use Blueworx\Forge\Work\Stages;
 final class Allocations {
 
 	/**
+	 * The most days one spread-time stretch runs over (#663): about ten years.
+	 * A guard against a typo, not a policy; a longer one stays on its own day.
+	 */
+	public const MAX_STRETCH_DAYS = 3660;
+
+	/**
 	 * The person who does the work.
 	 */
 	public const PRIMARY = 'primary';
@@ -395,12 +401,13 @@ final class Allocations {
 			$before = ( new \DateTimeImmutable( $date ) )->modify( '-1 day' )->format( 'Y-m-d' );
 
 			/*
-			 * Longer than the most days Availability will read in one go, and
-			 * the days past that would have none of the hours: they would show
-			 * as free. Nobody plans like that, so it is kept on its own day,
-			 * which can only over-state the load and never hide it.
+			 * A stretch can be longer than Availability reads in one go: the
+			 * days are read in turn (Availability::across), so none of it is
+			 * left without its hours. Only a stretch longer than anybody plans
+			 * is kept on its own day, which can only over-state the load and
+			 * never hide it: an end date typed as 2206 for 2026.
 			 */
-			$limit = ( new \DateTimeImmutable( $own ) )->modify( '+' . ( Availability::MAX_DAYS - 1 ) . ' days' )->format( 'Y-m-d' );
+			$limit = ( new \DateTimeImmutable( $own ) )->modify( '+' . ( self::MAX_STRETCH_DAYS - 1 ) . ' days' )->format( 'Y-m-d' );
 
 			if ( $before > $limit ) {
 				return $own;

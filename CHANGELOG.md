@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.240.1] - 2026-12-08
+
+### Fixed
+
+- Spread time no longer leaves the later workdays of a long task unbooked. A stretch longer than about three years used to be put back on a single day; it is now spread across all of its days, and only a stretch of more than about ten years (a mistyped year) stays on one day (#663).
+
 ## [2.240.0] - 2026-12-07
 
 ### Added

@@ -340,13 +340,31 @@ final class CapacityAllocationsTest extends TestCase {
 		}
 	}
 
-	public function test_a_stretch_longer_than_availability_can_read_stays_on_one_day(): void {
+	public function test_a_stretch_longer_than_one_availability_read_still_runs_the_whole_way(): void {
 		$allocation = Allocations::from_item(
 			$this->item(
 				array(
 					'spread_time'    => 1,
 					'planned_due'    => '2026-09-08',
-					'review_target'  => '2036-09-08',
+					'review_target'  => '2031-09-08',
+					'hours_review'   => 0.0,
+					'release_target' => '',
+				)
+			)
+		)[0];
+
+		$this->assertSame( Allocations::PRIMARY, $allocation['role'] );
+		$this->assertSame( '2026-09-08', $allocation['from'] );
+		$this->assertSame( '2031-09-07', $allocation['to'], 'no later workday is left unbooked' );
+	}
+
+	public function test_a_mistyped_year_stays_on_one_day(): void {
+		$allocation = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-08',
+					'review_target'  => '2206-09-08',
 					'hours_review'   => 0.0,
 					'release_target' => '',
 				)

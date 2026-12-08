@@ -78,6 +78,30 @@ final class Availability {
 	}
 
 	/**
+	 * A person's available hours across a period longer than one call reads
+	 * (#663): the period is read in turns of {@see self::MAX_DAYS}, so a task
+	 * that runs for years has every one of its days.
+	 *
+	 * @param string $user_id The person.
+	 * @param string $from    YYYY-MM-DD, inclusive.
+	 * @param string $to      YYYY-MM-DD, inclusive.
+	 * @return array<int, array{date: string, hours: float, base_hours: float, reason: string}>
+	 */
+	public static function across( string $user_id, string $from, string $to ): array {
+		$out  = array();
+		$turn = $from;
+
+		while ( '' !== $turn && $turn <= $to ) {
+			$end  = gmdate( 'Y-m-d', (int) strtotime( $turn . ' 00:00:00 UTC' ) + ( self::MAX_DAYS - 1 ) * DAY_IN_SECONDS );
+			$end  = $end < $to ? $end : $to;
+			$out  = array_merge( $out, self::by_day( $user_id, $turn, $end ) );
+			$turn = gmdate( 'Y-m-d', (int) strtotime( $end . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
+		}
+
+		return $out;
+	}
+
+	/**
 	 * The same answer, for several people at once.
 	 *
 	 * Two queries for the whole studio rather than two per person. The rule

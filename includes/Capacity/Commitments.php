@@ -451,7 +451,7 @@ final class Commitments {
 		$key = "{$user_id}|{$from}|{$to}";
 
 		if ( ! isset( $reach[ $key ] ) ) {
-			$reach[ $key ] = Availability::by_day( $user_id, $from, $to );
+			$reach[ $key ] = Availability::across( $user_id, $from, $to );
 		}
 
 		return $reach[ $key ];

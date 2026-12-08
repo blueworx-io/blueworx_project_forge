@@ -295,6 +295,20 @@ final class CapacityAvailabilityTest extends TestCase {
 	}
 
 	/**
+	 * A period longer than one read is read in turns, with no day missing or
+	 * counted twice (#663).
+	 */
+	public function test_a_long_period_is_read_in_turns_without_a_gap(): void {
+		$days = Availability::across( 'usr_a', '2026-01-01', '2031-01-01' );
+		$dates = array_column( $days, 'date' );
+
+		$this->assertCount( 1827, $days );
+		$this->assertSame( '2026-01-01', $dates[0] );
+		$this->assertSame( '2031-01-01', $dates[ count( $dates ) - 1 ] );
+		$this->assertSame( $dates, array_values( array_unique( $dates ) ) );
+	}
+
+	/**
 	 * The expansion is clipped to the period asked about, not to the record.
 	 */
 	public function test_leave_running_past_the_period_is_clipped_to_it(): void {
