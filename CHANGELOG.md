@@ -8,11 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
-## [2.240.1] - 2026-12-08
+## [2.240.2] - 2026-12-08
 
 ### Fixed
 
 - The Up next list no longer holds a running schedule's coming days again for every card it checks. Each card keeps only the stored work on its days, and the schedule and meeting days are worked out from reads the list already shares (cards on the same days share one answer, and only the latest is kept), so the list uses less memory and still shows the same items and the same capacity answers (#730).
+
+## [2.240.1] - 2026-12-08
+
+### Fixed
+
+- A recurring task that was ticked off and then sent back or reopened now shows on your task list again. Before, the old ticks stayed on it, so Forge still treated it as done and hid it from Today (#741).
 
 ## [2.240.0] - 2026-12-07
 
