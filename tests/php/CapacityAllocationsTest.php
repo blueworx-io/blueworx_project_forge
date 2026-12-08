@@ -376,6 +376,30 @@ final class CapacityAllocationsTest extends TestCase {
 		$this->assertSame( '2026-09-08', $allocation['to'] );
 	}
 
+	public function test_a_few_hours_over_years_are_not_all_piled_on_the_last_days(): void {
+		$days = array();
+
+		for ( $offset = 0; $offset < 1300; $offset++ ) {
+			$days[] = array(
+				'date'  => gmdate( 'Y-m-d', strtotime( '2026-09-01 +' . $offset . ' days' ) ),
+				'hours' => 8.0,
+			);
+		}
+
+		$spread = Allocations::spread(
+			array(
+				'from'  => '2026-09-01',
+				'to'    => gmdate( 'Y-m-d', strtotime( '2026-09-01 +1299 days' ) ),
+				'hours' => 5.0,
+			),
+			$days
+		);
+
+		$this->assertSame( 5.0, round( array_sum( $spread ), 2 ) );
+		$this->assertGreaterThan( 0.0, array_sum( array_slice( $spread, 0, 650 ) ), 'the first half of the stretch is not left empty' );
+		$this->assertGreaterThan( 0.0, array_sum( array_slice( $spread, 650 ) ) );
+	}
+
 	public function test_hours_over_many_days_never_leave_a_day_below_zero(): void {
 		$days = array();
 

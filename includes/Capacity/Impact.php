@@ -58,6 +58,17 @@ final class Impact {
 	public const REACH_DAYS = 400;
 
 	/**
+	 * The weeks one stretch of a long window covers (#663): inside what
+	 * Availability reads in one go and what Periods makes weeks of.
+	 */
+	public const STRETCH_WEEKS = 156;
+
+	/**
+	 * The most stretches one window is weighed in: about twelve years.
+	 */
+	public const MAX_STRETCHES = 4;
+
+	/**
 	 * Says what the cards on a list will be weighed over, before any of them is,
 	 * so the commitments and hours behind all of them are read once for the
 	 * stretch of days they fall in rather than once for each card's own days
@@ -168,18 +179,66 @@ final class Impact {
 		$people   = $user_ids;
 		sort( $people );
 
-		// #702. Read once per list for cards on the same days, not once per card.
-		// #730. Unless the list already shares the reads behind those days: then
-		// each card's workload is worked out and let go, not kept card by card.
-		return self::named(
-			self::assess(
+		/*
+		 * #663. Spread time can run an item for years, past what one read of
+		 * availability or one run of weeks covers. It is weighed a stretch at a
+		 * time, each ending on a Sunday so no week is split, and what is over
+		 * in any of them is over.
+		 */
+		$over = array();
+
+		foreach ( self::stretches( $from, $to ) as $stretch ) {
+			$from_of = $stretch[0];
+			$to_of   = $stretch[1];
+
+			// #702. Read once per list for cards on the same days, not once per card.
+			// #730. Unless the list already shares the reads behind those days: then
+			// each card's workload is worked out and let go, not kept card by card.
+			$part = self::assess(
 				$proposed,
-				ListMemo::remember_unless_shared( "commitments|{$from}|{$to}", $from, $to, static fn(): array => Commitments::live( $from, $to ) ),
-				ListMemo::remember( 'availability|' . implode( ',', $people ) . "|{$from}|{$to}", static fn(): array => Availability::for_people( $user_ids, $from, $to ) ),
-				$from,
-				$to
+				ListMemo::remember_unless_shared( "commitments|{$from_of}|{$to_of}", $from_of, $to_of, static fn(): array => Commitments::live( $from_of, $to_of ) ),
+				ListMemo::remember( 'availability|' . implode( ',', $people ) . "|{$from_of}|{$to_of}", static fn(): array => Availability::for_people( $user_ids, $from_of, $to_of ) ),
+				$from_of,
+				$to_of
+			);
+
+			$over = array_merge( $over, $part['over'] );
+		}
+
+		return self::named(
+			array(
+				'over'   => $over,
+				'window' => array(
+					'from' => $from,
+					'to'   => $to,
+				),
 			)
 		);
+	}
+
+	/**
+	 * A window cut into stretches Availability and Periods each read whole
+	 * (#663): about three years, each ending on a Sunday. A window longer than
+	 * a few of those is a mistyped year, and what is past them is not weighed.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array{0: string, 1: string}>
+	 */
+	public static function stretches( string $from, string $to ): array {
+		$out   = array();
+		$start = $from;
+
+		for ( $made = 0; $made < self::MAX_STRETCHES && $start <= $to; $made++ ) {
+			$midnight = (int) strtotime( $start . ' 00:00:00 UTC' );
+			$sunday   = $midnight + ( ( 7 - (int) gmdate( 'N', $midnight ) ) * DAY_IN_SECONDS );
+			$end      = gmdate( 'Y-m-d', $sunday + ( self::STRETCH_WEEKS - 1 ) * 7 * DAY_IN_SECONDS );
+			$end      = $end < $to ? $end : $to;
+			$out[]    = array( $start, $end );
+			$start    = gmdate( 'Y-m-d', (int) strtotime( $end . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
+		}
+
+		return $out;
 	}
 
 	/**
