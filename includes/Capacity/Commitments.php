@@ -291,8 +291,9 @@ final class Commitments {
 	 * The one-day commitments in a window that are not work.
 	 *
 	 * On a list, a window inside the stretch every card falls in is worked out
-	 * afresh and never kept (#730): the reads behind it are shared. Any other
-	 * window is kept for the list, as it was before.
+	 * from the reads the list shares, and only the latest window is kept (#730),
+	 * so cards on the same days share it. Any other window is kept for the
+	 * list, as it was before.
 	 *
 	 * @param string $from YYYY-MM-DD, inclusive.
 	 * @param string $to   YYYY-MM-DD, inclusive.
@@ -303,7 +304,7 @@ final class Commitments {
 			return ListMemo::remember( "loads|{$from}|{$to}", static fn(): array => self::project( $from, $to ) );
 		}
 
-		return self::project( $from, $to );
+		return ListMemo::remember_latest( "loads|{$from}|{$to}", static fn(): array => self::project( $from, $to ) );
 	}
 
 	/**

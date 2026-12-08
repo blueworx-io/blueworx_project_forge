@@ -16,7 +16,8 @@ use PHPUnit\Framework\TestCase;
  * On a list, each card's workload is kept for the next card on the same days.
  * The days a running schedule will cost are worked out from a read the list
  * already shares, so keeping them in every card's workload only holds the same
- * days again for each of the cards kept.
+ * days again for each of the cards kept. The latest window is the exception:
+ * cards on the same days share one answer.
  */
 final class UpNextRecurringKeptTest extends TestCase {
 
@@ -27,10 +28,34 @@ final class UpNextRecurringKeptTest extends TestCase {
 	 */
 	private $saved;
 
+	/**
+	 * A date some days from today, so the test never depends on the day it runs.
+	 *
+	 * @param int $days Days from today.
+	 * @return string
+	 */
+	private function day( int $days ): string {
+		return gmdate( 'Y-m-d', time() + $days * DAY_IN_SECONDS );
+	}
+
 	protected function setUp(): void {
 		$this->saved = $GLOBALS['wpdb'];
 
-		$GLOBALS['wpdb'] = new class() extends BWX_Forge_Test_Wpdb {
+		$GLOBALS['wpdb'] = new class( $this->day( 1 ) ) extends BWX_Forge_Test_Wpdb {
+
+			/**
+			 * The day the schedule starts.
+			 *
+			 * @var string
+			 */
+			private string $starts;
+
+			/**
+			 * @param string $starts The day the schedule starts.
+			 */
+			public function __construct( string $starts ) {
+				$this->starts = $starts;
+			}
 
 			/**
 			 * @param string $query  Query.
@@ -61,9 +86,9 @@ final class UpNextRecurringKeptTest extends TestCase {
 						'hours_each'      => 1,
 						'checklist'       => '[]',
 						'rule'            => '{"every":"day"}',
-						'starts_on'       => '2027-01-01',
+						'starts_on'       => $this->starts,
 						'ends_on'         => '',
-						'next_due'        => '2027-01-01',
+						'next_due'        => $this->starts,
 						'last_created_at' => 0,
 						'status'          => 'active',
 						'source_ref'      => '',
@@ -98,23 +123,32 @@ final class UpNextRecurringKeptTest extends TestCase {
 		);
 	}
 
+	/**
+	 * A card with one seat, on a day.
+	 *
+	 * @param string $id  Card id.
+	 * @param string $day Its day.
+	 * @return array<string, mixed>
+	 */
+	private function card( string $id, string $day ): array {
+		return array(
+			'id'              => $id,
+			'title'           => 'A job',
+			'client_id'       => 'cli_one',
+			'client_site_id'  => 'sit_one',
+			'stage'           => 'up-next',
+			'planned_start'   => $day,
+			'planned_due'     => $day,
+			'primary_user_id' => 'usr_a',
+			'hours_primary'   => 4.0,
+		);
+	}
+
 	public function test_a_card_on_a_list_does_not_keep_the_days_a_schedule_will_cost(): void {
 		ListMemo::start();
-		ListMemo::reach( array( array( '2027-01-01', '2027-03-31' ) ), array( 'usr_a' ) );
+		ListMemo::reach( array( array( $this->day( 1 ), $this->day( 90 ) ) ), array( 'usr_a' ) );
 
-		Impact::of(
-			array(
-				'id'              => 'wrk_one',
-				'title'           => 'A job',
-				'client_id'       => 'cli_one',
-				'client_site_id'  => 'sit_one',
-				'stage'           => 'up-next',
-				'planned_start'   => '2027-01-11',
-				'planned_due'     => '2027-01-15',
-				'primary_user_id' => 'usr_a',
-				'hours_primary'   => 4.0,
-			)
-		);
+		Impact::of( $this->card( 'wrk_one', $this->day( 11 ) ) );
 
 		$kept = 0;
 
@@ -125,14 +159,35 @@ final class UpNextRecurringKeptTest extends TestCase {
 		$this->assertSame( 0, $kept, 'the schedule days are worked out for each card, never held for it' );
 	}
 
+	public function test_cards_on_the_same_days_work_the_schedule_days_out_once_and_only_the_latest_window_is_kept(): void {
+		ListMemo::start();
+		ListMemo::reach( array( array( $this->day( 1 ), $this->day( 90 ) ) ), array( 'usr_a' ) );
+
+		$first = Commitments::loads( $this->day( 11 ), $this->day( 15 ) );
+
+		// Planted under the window's key: a second card on the same days is
+		// handed it instead of the days being worked out again.
+		$key = array_key_first( ( new ReflectionProperty( ListMemo::class, 'latest' ) )->getValue() );
+		( new ReflectionProperty( ListMemo::class, 'latest' ) )->setValue( null, array( $key => array( 'same answer' ) ) );
+
+		$this->assertSame( array( 'same answer' ), Commitments::loads( $this->day( 11 ), $this->day( 15 ) ) );
+		$this->assertSame( 5, $this->projected( $first ) );
+
+		for ( $day = 12; $day <= 30; $day++ ) {
+			Commitments::loads( $this->day( $day ), $this->day( $day + 2 ) );
+		}
+
+		$this->assertCount( 1, ( new ReflectionProperty( ListMemo::class, 'latest' ) )->getValue(), 'a window for every day seen is not kept' );
+	}
+
 	public function test_a_cards_workload_still_counts_the_days_a_schedule_will_cost(): void {
 		ListMemo::start();
-		ListMemo::reach( array( array( '2027-01-01', '2027-03-31' ) ), array( 'usr_a' ) );
+		ListMemo::reach( array( array( $this->day( 1 ), $this->day( 90 ) ) ), array( 'usr_a' ) );
 
-		$this->assertSame( 5, $this->projected( Commitments::live( '2027-01-11', '2027-01-15' ) ) );
+		$this->assertSame( 5, $this->projected( Commitments::live( $this->day( 11 ), $this->day( 15 ) ) ) );
 
 		ListMemo::stop();
 
-		$this->assertSame( 5, $this->projected( Commitments::live( '2027-01-11', '2027-01-15' ) ), 'and the same without a list' );
+		$this->assertSame( 5, $this->projected( Commitments::live( $this->day( 11 ), $this->day( 15 ) ) ), 'and the same without a list' );
 	}
 }

@@ -12,7 +12,7 @@ commits and pull requests.
 
 ### Fixed
 
-- The Up next list no longer holds a running schedule's coming days again for every card it checks. Each card keeps only the stored work on its days, and the schedule and meeting days are worked out again for each card from reads the list already shares, so the list uses less memory and still shows the same items and the same capacity answers (#730).
+- The Up next list no longer holds a running schedule's coming days again for every card it checks. Each card keeps only the stored work on its days, and the schedule and meeting days are worked out from reads the list already shares (cards on the same days share one answer, and only the latest is kept), so the list uses less memory and still shows the same items and the same capacity answers (#730).
 
 ## [2.240.0] - 2026-12-07
 

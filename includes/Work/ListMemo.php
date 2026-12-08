@@ -84,6 +84,13 @@ final class ListMemo {
 	private static $recent = array();
 
 	/**
+	 * The one answer last worked out by {@see self::remember_latest()}, by key.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private static $latest = array();
+
+	/**
 	 * The cards whose next move checks support hours (#730), by id.
 	 *
 	 * @var array<string, bool>
@@ -139,6 +146,7 @@ final class ListMemo {
 		self::$reaches  = array();
 		self::$people   = array();
 		self::$recent   = array();
+		self::$latest   = array();
 		self::$charged  = array();
 	}
 
@@ -153,6 +161,7 @@ final class ListMemo {
 		self::$reaches  = array();
 		self::$people   = array();
 		self::$recent   = array();
+		self::$latest   = array();
 		self::$charged  = array();
 	}
 
@@ -325,6 +334,27 @@ final class ListMemo {
 		}
 
 		return $answer;
+	}
+
+	/**
+	 * Something worked out for one window, kept only until a different one is
+	 * asked for (#730). Cards on the same days, one after another, share it;
+	 * nothing is kept for every window the list has seen.
+	 *
+	 * @param string   $key  What is being worked out, and for what.
+	 * @param callable $work Works it out.
+	 * @return mixed
+	 */
+	public static function remember_latest( string $key, callable $work ) {
+		if ( ! self::$on ) {
+			return $work();
+		}
+
+		if ( ! array_key_exists( $key, self::$latest ) ) {
+			self::$latest = array( $key => $work() );
+		}
+
+		return self::$latest[ $key ];
 	}
 
 	/**
