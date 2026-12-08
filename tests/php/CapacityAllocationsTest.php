@@ -400,6 +400,20 @@ final class CapacityAllocationsTest extends TestCase {
 		$this->assertGreaterThan( 0.0, array_sum( array_slice( $spread, 650 ) ) );
 	}
 
+	public function test_eight_hours_over_three_days_adds_back_to_eight(): void {
+		$spread = Allocations::spread(
+			array(
+				'from'  => '2026-09-07',
+				'to'    => '2026-09-09',
+				'hours' => 8.0,
+			),
+			$this->week()
+		);
+
+		$this->assertSame( 8.0, round( array_sum( $spread ), 6 ) );
+		$this->assertCount( 3, $spread );
+	}
+
 	public function test_hours_over_many_days_never_leave_a_day_below_zero(): void {
 		$days = array();
 

@@ -478,13 +478,15 @@ final class Allocations {
 		 * days once left a day at minus 0.10), and a few hours over years do not
 		 * all land at the far end (#663).
 		 */
+		// Floats hold whole numbers exactly far beyond any hours worth planning,
+		// and cannot overflow where PHP's integers are thirty-two bits.
 		$count  = count( $working );
-		$cents  = (int) round( $hours * 100000000 );
+		$cents  = round( $hours * 100000000 );
 		$spread = array();
-		$given  = 0;
+		$given  = 0.0;
 
 		foreach ( $working as $index => $date ) {
-			$until           = intdiv( $cents * ( $index + 1 ), $count );
+			$until           = floor( $cents * ( $index + 1 ) / $count );
 			$spread[ $date ] = round( ( $until - $given ) / 100000000, 8 );
 			$given           = $until;
 		}

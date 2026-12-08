@@ -168,7 +168,7 @@ final class CapacityImpactTest extends TestCase {
 		$proposed = Allocations::proposed( $this->item( array( 'planned_due' => '2026-09-08', 'review_target' => '2026-09-22', 'hours_review' => 1.0 ) ) );
 		$stretches = Impact::stretches_of( $proposed, '2026-09-16' );
 
-		$this->assertSame( array( array( '2026-09-07', '2026-09-27' ) ), $stretches );
+		$this->assertSame( array( array( '2026-09-14', '2026-09-27' ) ), $stretches );
 	}
 
 	public function test_a_wednesday_seat_is_weighed_against_its_whole_week(): void {
@@ -241,6 +241,13 @@ final class CapacityImpactTest extends TestCase {
 		);
 
 		$this->assertSame( array(), $impact['over'], 'leave week: the job adds nothing to it' );
+	}
+
+	public function test_work_due_years_ago_is_still_weighed_in_this_week(): void {
+		$proposed  = Allocations::proposed( $this->item( array( 'planned_due' => '2015-09-08', 'review_target' => '2015-09-08', 'hours_review' => 0.0 ) ) );
+		$stretches = Impact::stretches_of( $proposed, '2026-09-16' );
+
+		$this->assertSame( array( array( '2026-09-14', '2026-09-20' ) ), $stretches );
 	}
 
 	public function test_a_job_that_fits_over_books_nobody(): void {

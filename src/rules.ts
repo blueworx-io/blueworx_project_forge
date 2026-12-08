@@ -357,6 +357,10 @@ export const RULES: RuleSection[] = [
         why: 'Each person answers for their own part.',
       },
       {
+        what: 'A recurring task brought back out of Released, by sending it back or reopening it, loses its ticks and shows on the task list again with nobody ticked.',
+        why: 'It is open again, so ticks left from before would hide it as though it were still done.',
+      },
+      {
         what: 'Each copy of a recurring task is made free, so it uses none of the client\'s support hours unless an administrator changes who pays on that copy.',
         why: 'They are our own routine work, not something a client asked for.',
       },

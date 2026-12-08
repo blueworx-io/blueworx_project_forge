@@ -68,10 +68,12 @@ final class Position {
 		 * The two figures are added before they are rounded to be shown: 20.004
 		 * hours still to do and 20.004 finished are 40.008 against forty, over,
 		 * though each shows as twenty (#663). The comparison is cleaned only of
-		 * floating-point dust.
+		 * dust, to the hundredth that is shown, so what is over is what the
+		 * screen says is over and a week that fits is never tipped by the rounding
+		 * of many small shares.
 		 */
 		$available = round( $available, 2 );
-		$used      = round( $committed + $completed, 6 );
+		$used      = round( $committed + $completed, 2 );
 
 		return array(
 			'available' => $available,

@@ -239,8 +239,8 @@ final class Impact {
 	 *
 	 * Each allocation's own days, taken out to whole weeks Monday to Sunday: a
 	 * week is weighed whole or not at all. Work still to do on days that have
-	 * gone lands on today, so an allocation wholly in the past is weighed
-	 * through today's week. Ranges that sit close together share a read, as
+	 * gone lands on today, so the days before today are weighed as today's week
+	 * and an allocation wholly in the past is weighed there alone. Ranges that sit close together share a read, as
 	 * the window of an ordinary item always has; a long one is cut as
 	 * {@see self::stretches()} does.
 	 *
@@ -259,6 +259,9 @@ final class Impact {
 				continue;
 			}
 
+			// Days that have gone put their hours on today (#487), so nothing
+			// before today's week is weighed, however long ago the work was due.
+			$from     = $from < $today ? $today : $from;
 			$to       = $to < $today ? $today : $to;
 			$ranges[] = array( self::monday_of( $from ), self::sunday_of( $to ) );
 		}

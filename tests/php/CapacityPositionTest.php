@@ -47,6 +47,20 @@ final class CapacityPositionTest extends TestCase {
 		$this->assertSame( 40.01, $position['used'] );
 	}
 
+	public function test_rounding_dust_from_many_small_shares_does_not_tip_a_week_that_fits(): void {
+		$position = Position::calculate( 40.0, 40.0000004, true );
+
+		$this->assertNotSame( Position::OVER, $position['band'] );
+		$this->assertSame( 0.0, $position['remaining'] );
+	}
+
+	public function test_a_week_over_by_less_than_a_hundredth_reads_as_the_screen_says(): void {
+		$position = Position::calculate( 40.0, 40.003, true );
+
+		$this->assertNotSame( Position::OVER, $position['band'], 'forty of forty is not over' );
+		$this->assertSame( 40.0, $position['used'] );
+	}
+
 	public function test_a_person_nobody_has_set_up_is_not_a_person_with_no_room(): void {
 		$position = Position::calculate( 0.0, 0.0, false );
 

@@ -8,11 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
-## [2.240.1] - 2026-12-08
+## [2.240.2] - 2026-12-08
 
 ### Fixed
 
 - Spread time no longer leaves the later workdays of a long task unbooked. A stretch longer than about three years used to be put back on a single day; it is now spread across all of its days, and only a stretch of more than about ten years (a mistyped year) stays on one day. A few hours spread over years are now shared along the whole stretch instead of landing on its last days, and the check when a task is moved into Up Next or In Development now weighs each person's whole stretch, not only the first three years, and only the weeks the task actually books them in. The weeks are weighed whole, Monday to Sunday, work already overdue is weighed in the week it lands on, and a week of leave the task adds nothing to is left alone. Small shares of an hour are kept to the hundred-millionth, so they are no longer rounded away when a week is added up, and booked and finished hours are added before they are rounded (#663).
+
+## [2.240.1] - 2026-12-08
+
+### Fixed
+
+- A recurring task that was ticked off and then sent back or reopened now shows on your task list again. Before, the old ticks stayed on it, so Forge still treated it as done and hid it from Today (#741).
 
 ## [2.240.0] - 2026-12-07
 
