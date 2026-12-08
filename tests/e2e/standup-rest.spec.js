@@ -144,17 +144,26 @@ test('a reminder everyone has ticked is off the list, one with someone still to 
   await expect.poll(async () => rulesOf(await cardsAbout(admin.api, mine.id))).toContain('overdue');
   await expect.poll(async () => rulesOf(await cardsAbout(admin.api, theirs.id))).toContain('overdue');
 
-  // An administrator ticks one copy for its person. Ticking sends it to Released,
-  // so reopen it into Development: only the tick is left to say it is done, which is
-  // how the reminders that stayed on the list looked.
+  // An administrator ticks one copy for its person. Everyone on it has ticked, so it
+  // is released and off the list.
   const ticked = await admin.api.post(`/work-items/${mine.id}/tick`, { done: true, user_id: one.id });
 
   expect(ticked.status(), await ticked.text()).toBe(200);
 
   const released = (await admin.api.get(`/work-items/${mine.id}`)).item;
+
+  expect(released.stage).toBe('released');
+  await expect.poll(async () => rulesOf(await cardsAbout(admin.api, mine.id))).toEqual([]);
+
+  // The other copy still has someone to tick, so it stays.
+  expect(rulesOf(await cardsAbout(admin.api, theirs.id))).toContain('overdue');
+
+  // #741. Reopened, it is open again: the old tick goes, and it is back on the list.
+  // (The rule that an open copy everyone ticked is off the list, for older data, is
+  // proved in StandupRulesTest.)
   const moved = await admin.api.post(`/work-items/${mine.id}/reopen`, {
     to: 'in-development',
-    reason: 'Put back so only the tick says it is done.',
+    reason: 'Not done after all.',
     record_version: released.record_version,
   });
 
@@ -163,13 +172,8 @@ test('a reminder everyone has ticked is off the list, one with someone still to 
   const reopened = (await admin.api.get(`/work-items/${mine.id}`)).item;
 
   expect(reopened.stage).toBe('in-development');
-  expect(Object.keys(reopened.ticks)).toEqual([one.id]);
-
-  // Everyone on it has ticked, so it is off the list.
-  await expect.poll(async () => rulesOf(await cardsAbout(admin.api, mine.id))).toEqual([]);
-
-  // The other copy still has someone to tick, so it stays.
-  expect(rulesOf(await cardsAbout(admin.api, theirs.id))).toContain('overdue');
+  expect(Object.keys(reopened.ticks)).toEqual([]);
+  await expect.poll(async () => rulesOf(await cardsAbout(admin.api, mine.id))).toContain('overdue');
 
   await admin.context.close();
 });

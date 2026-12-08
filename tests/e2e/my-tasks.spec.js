@@ -280,7 +280,44 @@ test( 'overdue work is under Today, and released work is under none of the dated
   await admin.context.close();
 } );
 
-// #601: a meeting marked held leaves Today's diary, and its time is counted
+// #741: a reminder ticked off and then sent back is open again, so it is back
+// under Today with nobody ticked, not hidden by the old ticks.
+test( 'a ticked-off reminder sent back is under Today again', async ( { browser, baseURL } ) => {
+  test.slow();
+
+  const admin = await Forge.signedIn( browser, baseURL, process.env.WP_ADMIN_USER ?? 'admin', process.env.WP_ADMIN_PASS ?? 'admin' );
+  const { client, site } = await Forge.makeSite( admin.api, `Back Co ${ RUN }`, `${ RUN }r` );
+  const person = await Forge.makePerson( admin.api, client.id, 'staff', `back${ RUN }` );
+  const today = ( await admin.api.get( '/standup' ) ).today;
+  const title = `Brought back ${ RUN }`;
+
+  const made = await admin.api.post( '/reminders', { client_site_id: site.id, title, assignees: [ person.id ], starts_on: today } );
+  expect( made.status(), await made.text() ).toBe( 200 );
+  const id = ( await made.json() ).reminder.copies[ 0 ].item_id;
+
+  const ticked = await admin.api.post( `/work-items/${ id }/tick`, { user_id: person.id, done: true } );
+  expect( ticked.status(), await ticked.text() ).toBe( 200 );
+  const done = ( await ticked.json() ).item;
+  expect( done.stage ).toBe( 'released' );
+
+  const back = await admin.api.post( `/work-items/${ id }/return`, { to: 'up-next', reason: 'Closed early', record_version: done.record_version } );
+  expect( back.status(), await back.text() ).toBe( 200 );
+  expect( ( await back.json() ).item.ticks ).toEqual( [] );
+
+  const me = await Forge.signedIn( browser, baseURL, person.login, Forge.PASSWORD );
+  const page = await me.context.newPage();
+  await page.goto( '/blueworx-forge/#screen=mytasks' );
+  const table = page.getByTestId( 'bwx-mytasks-table' );
+  await expect( table ).toBeVisible( { timeout: 60_000 } );
+  await table.getByRole( 'button', { name: /^Today/ } ).click();
+  await expect( table.locator( 'tbody tr', { hasText: title } ) ).toContainText( 'Done 0 of 1' );
+
+  await page.close();
+  await me.context.close();
+  await admin.context.close();
+} );
+
+// #601: a meeting marked held leaves Today’s diary, and its time is counted
 // as done in capacity rather than still to do.
 test( 'a held meeting leaves Today’s diary and counts as done', async ( { browser, baseURL } ) => {
   test.slow();

@@ -1459,6 +1459,24 @@ final class Transition {
 	}
 
 	/**
+	 * Whether a move clears the ticks on a task (#741).
+	 *
+	 * A recurring task everyone ticked off is released. Brought back out of
+	 * Released by any route, it is open again and its old ticks go: kept, they
+	 * hide it from Today as though it were still done. Ticks on a task that is
+	 * still open are each person's own and stay.
+	 *
+	 * @param array<string, mixed> $item The item, as read.
+	 * @param string               $to   Stage after the move.
+	 * @return bool
+	 */
+	public static function clears_ticks( array $item, string $to ): bool {
+		return Stages::RELEASED === (string) $item['stage']
+			&& Stages::RELEASED !== $to
+			&& array() !== (array) ( $item['ticks'] ?? array() );
+	}
+
+	/**
 	 * Writes a move and its changelog entry in one transaction.
 	 *
 	 * @param array<string, mixed> $item         The item, as read.
@@ -1473,6 +1491,10 @@ final class Transition {
 		global $wpdb;
 
 		$from = (string) $item['stage'];
+
+		if ( self::clears_ticks( $item, $to ) ) {
+			$also['ticks'] = '{}';
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- transaction control, not a read: there is no result to cache and no way to say it through the API.
 		$wpdb->query( 'START TRANSACTION' );
