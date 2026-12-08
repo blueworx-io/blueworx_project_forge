@@ -952,6 +952,17 @@ function wp_timezone(): DateTimeZone {
 	return new DateTimeZone( 'UTC' );
 }
 
+/**
+ * Stub. A date in the site's timezone, which for a unit test is UTC.
+ *
+ * @param string   $format    Date format.
+ * @param int|null $timestamp When; now when empty.
+ * @return string
+ */
+function wp_date( string $format, ?int $timestamp = null ): string {
+	return gmdate( $format, $timestamp ?? time() );
+}
+
 if ( ! function_exists( 'admin_url' ) ) {
 	/**
 	 * Stub. The studio's admin address, for the Google redirect (#606).
