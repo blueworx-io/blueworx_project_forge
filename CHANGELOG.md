@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.240.1] - 2026-12-08
+
+### Fixed
+
+- The Up next list no longer holds a running schedule's coming days again for every card it checks. Each card keeps only the stored work on its days, and the schedule and meeting days are worked out again for each card from reads the list already shares, so the list uses less memory and still shows the same items and the same capacity answers (#730).
+
 ## [2.240.0] - 2026-12-07
 
 ### Added

@@ -64,16 +64,35 @@ final class Commitments {
 			return array();
 		}
 
+		return array_merge( self::stored( $from, $to ), self::loads( $from, $to ) );
+	}
+
+	/**
+	 * The stored work's allocations over a window, without the meetings and
+	 * schedules {@see self::loads()} adds.
+	 *
+	 * Apart from {@see self::live()} so a list can keep a card's own work and
+	 * work the meetings and schedules out again for each card (#730): they come
+	 * from reads the list already shares, so keeping them with every card's work
+	 * held the same schedule days once more for each card kept.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function stored( string $from, string $to ): array {
+		if ( '' === $from || '' === $to || $to < $from ) {
+			return array();
+		}
+
 		// #730. On a list, the cards each sit on days of their own, and a read
 		// for every one of them was the list's whole cost. The stored work is
 		// read once for the stretch of days they all fall in and kept, for each
-		// card, to what that card's own days would have read. The meetings and
-		// schedules are read once the same way, but each card's own days are
-		// still the only ones worked out from them.
+		// card, to what that card's own days would have read.
 		$reach = ListMemo::reach_of( $from, $to );
 
 		if ( null === $reach ) {
-			return array_merge( self::allocations( self::read( $from, $to ) ), self::loads( $from, $to ) );
+			return self::allocations( self::read( $from, $to ) );
 		}
 
 		// What is kept is each item's dates and hours, never the whole stored
@@ -81,7 +100,7 @@ final class Commitments {
 		// every client's work would be held for the rest of the list.
 		$kept = ListMemo::remember( "live|{$reach[0]}|{$reach[1]}", static fn(): array => self::digest( self::read( $reach[0], $reach[1] ) ) );
 
-		return array_merge( self::for_window( $kept, $from, $to ), self::loads( $from, $to ) );
+		return self::for_window( $kept, $from, $to );
 	}
 
 	/**
@@ -271,11 +290,30 @@ final class Commitments {
 	/**
 	 * The one-day commitments in a window that are not work.
 	 *
+	 * On a list, a window inside the stretch every card falls in is worked out
+	 * afresh and never kept (#730): the reads behind it are shared. Any other
+	 * window is kept for the list, as it was before.
+	 *
 	 * @param string $from YYYY-MM-DD, inclusive.
 	 * @param string $to   YYYY-MM-DD, inclusive.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function loads( string $from, string $to ): array {
+	public static function loads( string $from, string $to ): array {
+		if ( null === ListMemo::reach_of( $from, $to ) ) {
+			return ListMemo::remember( "loads|{$from}|{$to}", static fn(): array => self::project( $from, $to ) );
+		}
+
+		return self::project( $from, $to );
+	}
+
+	/**
+	 * The one-day commitments in a window, read and worked out.
+	 *
+	 * @param string $from YYYY-MM-DD, inclusive.
+	 * @param string $to   YYYY-MM-DD, inclusive.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function project( string $from, string $to ): array {
 		/*
 		 * #155. Standing meetings, in the same shape and the same list.
 		 *
