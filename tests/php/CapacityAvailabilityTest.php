@@ -380,4 +380,18 @@ final class CapacityAvailabilityTest extends TestCase {
 
 		$this->assertSame( array( '2026-03-02', '2026-03-03', '2026-03-04' ), array_keys( $days ) );
 	}
+
+	/**
+	 * Leave on the last day of the year 9999 ends there, rather than turning
+	 * into a five-digit year that sorts before it and never ends (#663).
+	 */
+	public function test_leave_on_the_last_day_of_year_9999_ends(): void {
+		$days = Unavailability::expand(
+			array( $this->away( '9999-12-30', '9999-12-31' ) ),
+			'9999-12-01',
+			'9999-12-31'
+		);
+
+		$this->assertSame( array( '9999-12-30', '9999-12-31' ), array_keys( $days ) );
+	}
 }
