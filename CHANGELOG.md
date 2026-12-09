@@ -8,11 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.240.3] - 2026-12-09
+
+### Fixed
+
+- Spread time now books every workday of a long task, not just the first three years. The check when a task moves into Up next or In development weighs the whole stretch, a week at a time, and small shares of an hour are no longer rounded away (#663).
+
 ## [2.240.2] - 2026-12-08
 
 ### Fixed
 
-- Spread time no longer leaves the later workdays of a long task unbooked. A stretch longer than about three years used to be put back on a single day; it is now spread across all of its days, and only a stretch of more than about ten years (a mistyped year) stays on one day. A few hours spread over years are now shared along the whole stretch instead of landing on its last days, and the check when a task is moved into Up Next or In Development now weighs each person's whole stretch, not only the first three years, and only the weeks the task actually books them in. The weeks are weighed whole, Monday to Sunday, work already overdue is weighed in the week it lands on, and a week of leave the task adds nothing to is left alone. Small shares of an hour are kept to the hundred-millionth, so they are no longer rounded away when a week is added up, and booked and finished hours are added before they are rounded, the same way in the Capacity screen, the gate, the standup and the client answer. Long reads of a person's hours are shared across a list instead of repeated for every task (#663).
+- The Up next list no longer holds a running schedule's coming days again for every card it checks. Each card keeps only the stored work on its days, and the schedule and meeting days are worked out from reads the list already shares (cards on the same days share one answer, and only the latest is kept), so the list uses less memory and still shows the same items and the same capacity answers (#730).
 
 ## [2.240.1] - 2026-12-08
 

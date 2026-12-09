@@ -190,6 +190,7 @@ final class Impact {
 		sort( $people );
 		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
 
+<<<<<<< HEAD
 		/*
 		 * #663. Spread time can run an item for years, past what one read of
 		 * availability or one run of weeks covers. Each seat's own days are
@@ -206,9 +207,15 @@ final class Impact {
 			// #702. Read once per list for cards on the same days, not once per card.
 			// #730. Unless the list already shares the reads behind those days: then
 			// each card's workload is worked out and let go, not kept card by card.
+			// Only the stored work is kept: the meetings and schedules come from
+			// reads the list shares, and kept with it they were held again for
+			// every card.
 			$part = self::assess(
 				$proposed,
-				ListMemo::remember_unless_shared( "commitments|{$from_of}|{$to_of}", $from_of, $to_of, static fn(): array => Commitments::live( $from_of, $to_of ) ),
+				array_merge(
+					ListMemo::remember_unless_shared( "commitments|{$from_of}|{$to_of}", $from_of, $to_of, static fn(): array => Commitments::stored( $from_of, $to_of ) ),
+					Commitments::loads( $from_of, $to_of )
+				),
 				ListMemo::remember( 'availability|' . implode( ',', $people ) . "|{$from_of}|{$to_of}", static fn(): array => Availability::for_people( $user_ids, $from_of, $to_of ) ),
 				$from_of,
 				$to_of,
