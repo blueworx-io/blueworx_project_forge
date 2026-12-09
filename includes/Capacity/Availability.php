@@ -137,11 +137,11 @@ final class Availability {
 	/**
 	 * Works out a run of days and keeps each one by its date.
 	 *
-	 * @param \ArrayObject<string, array<string, mixed>> $known    Days already worked out, by date.
-	 * @param array<int, array<string, mixed>>           $patterns Every pattern for the person.
-	 * @param array<int, array<string, mixed>>           $away     Unavailability records for the person.
-	 * @param int                                        $first    The run's first day, as a moment.
-	 * @param int                                        $last     The run's last day, as a moment.
+	 * @param \ArrayObject                     $known    Days already worked out, by date.
+	 * @param array<int, array<string, mixed>> $patterns Every pattern for the person.
+	 * @param array<int, array<string, mixed>> $away     Unavailability records for the person.
+	 * @param int                              $first    The run's first day, as a moment.
+	 * @param int                              $last     The run's last day, as a moment.
 	 */
 	private static function learn( \ArrayObject $known, array $patterns, array $away, int $first, int $last ): void {
 		foreach ( self::in_turns( $patterns, $away, gmdate( 'Y-m-d', $first ), gmdate( 'Y-m-d', $last ) ) as $row ) {
