@@ -190,7 +190,6 @@ final class Impact {
 		sort( $people );
 		$today = ( new \DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d' );
 
-<<<<<<< HEAD
 		/*
 		 * #663. Spread time can run an item for years, past what one read of
 		 * availability or one run of weeks covers. Each seat's own days are
