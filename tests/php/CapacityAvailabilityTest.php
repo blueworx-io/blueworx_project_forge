@@ -324,8 +324,37 @@ final class CapacityAvailabilityTest extends TestCase {
 		$queries = count( array_filter( $GLOBALS['bwx_forge_test_calls'], static fn( array $call ): bool => 'get_results' === $call[0] ) );
 		ListMemo::stop();
 
-		// The patterns once, and the days away once for each distinct stretch.
-		$this->assertSame( 3, $queries );
+		// The patterns once, and the days away once for the person.
+		$this->assertSame( 2, $queries );
+	}
+
+	/**
+	 * Many long tasks that overlap for one person on a list share one copy of
+	 * each day and one read of the days away, however many distinct stretches
+	 * they cover (#663).
+	 */
+	public function test_many_overlapping_long_reads_share_one_copy_of_each_day(): void {
+		ListMemo::start();
+		$GLOBALS['bwx_forge_test_calls'] = array();
+		$before = memory_get_usage();
+		$kept   = array();
+
+		for ( $i = 0; $i < 100; $i++ ) {
+			$from   = gmdate( 'Y-m-d', (int) strtotime( '2026-01-05 00:00:00 UTC' ) + $i * 7 * DAY_IN_SECONDS );
+			$to     = gmdate( 'Y-m-d', (int) strtotime( $from . ' 00:00:00 UTC' ) + 4 * 365 * DAY_IN_SECONDS );
+			$kept[] = Availability::across( 'usr_a', $from, $to );
+		}
+
+		$grown   = memory_get_usage() - $before;
+		$queries = count( array_filter( $GLOBALS['bwx_forge_test_calls'], static fn( array $call ): bool => 'get_results' === $call[0] ) );
+		ListMemo::stop();
+
+		$this->assertCount( 1461, $kept[99] );
+		$this->assertSame( '2027-11-29', $kept[99][0]['date'] );
+		// The patterns once and the days away once, not once per stretch.
+		$this->assertLessThanOrEqual( 2, $queries );
+		// One copy of each day: a separate copy per stretch held about 90 MB.
+		$this->assertLessThan( 24 * 1024 * 1024, $grown );
 	}
 
 	/**
