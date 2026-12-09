@@ -250,6 +250,12 @@ final class Unavailability {
 					$days[ $day ] = $record['kind'];
 				}
 
+				// The last day is the last day read: the day after the year 9999
+				// is written with five digits, which sorts before it (#663).
+				if ( $day === $last ) {
+					break;
+				}
+
 				$day = gmdate( 'Y-m-d', (int) strtotime( $day . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 			}
 		}

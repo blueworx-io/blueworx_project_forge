@@ -13,6 +13,7 @@ import { api, isDenied, messageFor } from '../api';
 import { useLiveReload } from '../live';
 import { Aside } from '../kit';
 import { durationLabel } from '../duration.mjs';
+import { capacityAllDone, capacityFill } from '../capacity-fill.mjs';
 import { ItemPanel } from './ItemPanel';
 import { Screen } from './States';
 
@@ -127,26 +128,14 @@ function reasonWord( reason: string ): string {
   return reason;
 }
 
-/**
- * How full a cell is, as two shares for the bar: finished work first, then
- * what is still to do (#384). Together they run full and no further; where
- * there is more than fits, each keeps its proportion of the whole.
- */
+/** How full a cell is, as two shares for the bar (#384, #663). */
 function fill( position: CapacityPosition ): { done: number; todo: number } {
-  const used = position.committed + position.completed;
-
-  if ( used <= 0 ) {
-    return { done: 0, todo: 0 };
-  }
-
-  const whole = position.available <= 0 ? 1 : Math.min( 1, used / position.available );
-
-  return { done: whole * ( position.completed / used ), todo: whole * ( position.committed / used ) };
+  return capacityFill( position );
 }
 
-/** Some time used, and none of it still to do (#650). */
+/** Some time used, and none of it still to do (#650, #663). */
 function allDone( position: CapacityPosition ): boolean {
-  return 0 >= position.committed && 0 < position.completed;
+  return capacityAllDone( position );
 }
 
 /**
@@ -462,7 +451,7 @@ function Figures( { position }: { position: CapacityPosition } ) {
       className="bwx-capacity-figures"
       title={ `${ durationLabel( position.committed ) } still to do, ${ durationLabel( position.completed ) } done, of ${ durationLabel( position.available ) }` }
     >
-      <span className="bwx-capacity-committed">{ durationLabel( position.committed + position.completed ) }</span>
+      <span className="bwx-capacity-committed">{ durationLabel( position.used ?? position.committed + position.completed ) }</span>
       { /* #650. Time that is all finished says so, rather than reading as open time. */ }
       { allDone( position ) && (
         <span className="bwx-capacity-all-done" data-testid="bwx-capacity-all-done">

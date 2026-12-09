@@ -61,18 +61,28 @@ final class Position {
 	 * @param float $committed Hours still to do.
 	 * @param bool  $recorded  Whether anybody has set their hours up at all.
 	 * @param float $completed Hours of finished work on the same days.
-	 * @return array{available: float, committed: float, completed: float, remaining: float, band: string}
+	 * @return array{available: float, committed: float, completed: float, used: float, open: bool, remaining: float, band: string}
 	 */
 	public static function calculate( float $available, float $committed, bool $recorded, float $completed = 0.0 ): array {
+		/*
+		 * The two figures are added before they are rounded to be shown: 20.004
+		 * hours still to do and 20.004 finished are 40.008 against forty, over,
+		 * though each shows as twenty (#663). The comparison is cleaned only of
+		 * dust, to the hundredth that is shown, so what is over is what the
+		 * screen says is over and a week that fits is never tipped by the rounding
+		 * of many small shares.
+		 */
 		$available = round( $available, 2 );
-		$committed = round( $committed, 2 );
-		$completed = round( $completed, 2 );
 		$used      = round( $committed + $completed, 2 );
 
 		return array(
 			'available' => $available,
-			'committed' => $committed,
-			'completed' => $completed,
+			'committed' => round( $committed, 2 ),
+			'completed' => round( $completed, 2 ),
+			'used'      => round( $used, 2 ),
+			// Whether any work is left, however little: a few seconds still to
+			// do shows as nothing, but the day is not all done (#663).
+			'open'      => round( $committed, 8 ) > 0,
 			'remaining' => round( $available - $used, 2 ),
 			'band'      => self::band( $available, $used, $recorded ),
 		);
@@ -91,7 +101,7 @@ final class Position {
 	 * @param string                           $from      YYYY-MM-DD, inclusive.
 	 * @param string                           $to        YYYY-MM-DD, inclusive.
 	 * @param array<string, float>             $completed Hours of finished work, by date (#384).
-	 * @return array{available: float, committed: float, completed: float, remaining: float, band: string}
+	 * @return array{available: float, committed: float, completed: float, used: float, open: bool, remaining: float, band: string}
 	 */
 	public static function over( array $days, array $committed, string $from, string $to, array $completed = array() ): array {
 		$available = 0.0;
@@ -199,8 +209,8 @@ final class Position {
 	/**
 	 * One person's days that are over, from what is already in hand.
 	 *
-	 * Any day used past its hours is over, however little — work landing on
-	 * a day off included. Each names its tasks, the biggest share first.
+	 * Any day used past its hours by the hundredth that is shown is over —
+	 * work landing on a day off included. Each names its tasks, the biggest share first.
 	 *
 	 * @param array<int, array<string, mixed>> $days     Availability::by_day for the person.
 	 * @param array<string, mixed>             $gathered The person's Commitments::gather() answer.
@@ -227,7 +237,7 @@ final class Position {
 			$tasks = array();
 
 			foreach ( $gathered['allocations'] ?? array() as $allocation ) {
-				$hours = round( (float) ( $allocation['by_day'][ $date ] ?? 0 ), 2 );
+				$hours = round( (float) ( $allocation['by_day'][ $date ] ?? 0 ), 8 );
 
 				if ( $hours > 0 ) {
 					$tasks[] = array(
@@ -242,7 +252,7 @@ final class Position {
 
 			$over[] = array(
 				'date'      => $date,
-				'used'      => round( $position['committed'] + $position['completed'], 2 ),
+				'used'      => $position['used'],
 				'available' => $position['available'],
 				'tasks'     => $tasks,
 			);

@@ -81,6 +81,29 @@ final class CapacityCommitmentsTest extends TestCase {
 		$this->assertSame( 5.0, $gathered['usr_a']['by_day']['2026-09-07'] );
 	}
 
+	public function test_a_fraction_of_an_hour_over_years_is_still_counted_each_week(): void {
+		$days = array();
+
+		for ( $offset = 0; $offset < 1300; $offset++ ) {
+			$days[] = array(
+				'date'       => gmdate( 'Y-m-d', strtotime( '2026-09-01 +' . $offset . ' days' ) ),
+				'hours'      => 8.0,
+				'base_hours' => 8.0,
+				'reason'     => '',
+			);
+		}
+
+		$allocation          = $this->allocation( 'usr_a', 0.01, 'cli_1' );
+		$allocation['from']  = '2026-09-01';
+		$allocation['to']    = gmdate( 'Y-m-d', strtotime( '2026-09-01 +1299 days' ) );
+		$gathered            = Commitments::gather( array( $allocation ), array( 'usr_a' => $days ), '2026-08-01' );
+		$by_day              = $gathered['usr_a']['by_day'];
+
+		$this->assertCount( 1300, $by_day );
+		$this->assertEqualsWithDelta( 0.01, array_sum( $by_day ), 0.0000001 );
+		$this->assertGreaterThan( 0.0, min( $by_day ), 'no day is rounded away to nothing' );
+	}
+
 	public function test_people_are_kept_apart(): void {
 		$gathered = Commitments::gather(
 			array(

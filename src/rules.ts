@@ -127,7 +127,7 @@ export const RULES: RuleSection[] = [
         why: 'Every assignment is at most five hours and done in a single day, so spreading hours across days showed load where there was none.',
       },
       {
-        what: 'Spread time is a tick box in Who and hours, off unless ticked. On, that task\'s hours are not put on a single day: each person\'s are spread across their stretch, from their own date to the day before the next person\'s (Design to Build, Build to Review, Review to Release), over the days they work. The last person, and anybody with no date of their own, stays on one day. Who and hours lists Designer first, then Doing the work, Reviewing it and Delivering it.',
+        what: 'Spread time is a tick box in Who and hours, off unless ticked. On, that task\'s hours are not put on a single day: each person\'s are spread across their stretch, from their own date to the day before the next person\'s (Design to Build, Build to Review, Review to Release), over the days they work, however long it runs: a stretch of more than about ten years is taken for a mistyped date and stays on one day, and when the task is moved into Up Next or In Development the whole stretch is checked against capacity, not just the first three years, and only in the weeks the task books each person. The last person, and anybody with no date of their own, stays on one day. Who and hours lists Designer first, then Doing the work, Reviewing it and Delivering it.',
         why: 'Some work really is done over days, and one day of load for it hides the weeks it takes; the tick makes that the exception for that task alone.',
       },
       {
@@ -491,7 +491,7 @@ export const RULES: RuleSection[] = [
         why: 'The team can look ahead, not just at today.',
       },
       {
-        what: 'Over hours on the standup flags anyone with a day in the next seven that is over their hours, however little, using the same day-by-day figures as Capacity. It names each day, the tasks filling it, and links to their capacity.',
+        what: 'Over hours on the standup flags anyone with a day in the next seven that is over their hours by a hundredth of an hour (under a minute) or more, using the same day-by-day figures as Capacity. It names each day, the tasks filling it, and links to their capacity.',
         why: 'A warning is only useful if it says where the problem is and matches what Capacity shows.',
       },
       {

@@ -94,6 +94,162 @@ final class CapacityImpactTest extends TestCase {
 		return $out;
 	}
 
+	/*
+	 * #663. A long window is weighed in stretches that each end on a Sunday,
+	 * so no week is split and none past the first three years is left out.
+	 */
+	public function test_a_long_window_is_weighed_in_whole_weeks_with_no_day_missing(): void {
+		$stretches = Impact::stretches( '2026-09-09', '2031-09-08' );
+
+		$this->assertCount( 2, $stretches );
+		$this->assertSame( '2026-09-07', $stretches[0][0], 'a week is weighed whole: from its Monday' );
+		$this->assertSame( '2031-09-14', $stretches[1][1], 'to its Sunday' );
+		$this->assertSame( '7', gmdate( 'N', (int) strtotime( $stretches[0][1] ) ) );
+		$this->assertSame( gmdate( 'Y-m-d', (int) strtotime( $stretches[0][1] . ' +1 day' ) ), $stretches[1][0] );
+		$this->assertLessThanOrEqual( 1000, ( (int) strtotime( $stretches[0][1] ) - (int) strtotime( $stretches[0][0] ) ) / DAY_IN_SECONDS + 1 );
+	}
+
+	public function test_a_mistyped_year_is_not_weighed_without_end(): void {
+		$this->assertLessThanOrEqual( Impact::MAX_STRETCHES, count( Impact::stretches( '2026-09-07', '2206-09-07' ) ) );
+	}
+
+	public function test_two_long_seats_are_each_weighed_to_their_own_end(): void {
+		$proposed = Allocations::proposed(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-08',
+					'review_target'  => '2033-09-08',
+					'release_target' => '2040-09-08',
+					'deliverer_id'   => 'usr_c',
+					'hours_delivery' => 2.0,
+				)
+			)
+		);
+		$ends     = array_column( Impact::stretches_of( $proposed, '2026-09-01' ), 1 );
+
+		$this->assertContains( '2033-09-11', $ends, 'the build seat is weighed to its end' );
+		$this->assertContains( '2040-09-09', $ends, 'the last seat is too' );
+	}
+
+	public function test_a_week_the_job_does_not_book_a_person_in_is_not_made_over_by_it(): void {
+		$days = $this->days( '2026-09-07', 14 );
+
+		// usr_a is booked only in the first week; usr_b's own work fills the second.
+		$impact = Impact::assess(
+			Allocations::proposed( $this->item( array( 'hours_primary' => 8.0, 'planned_due' => '2026-09-08', 'review_target' => '2026-09-15', 'hours_review' => 0.0 ) ) ),
+			array(
+				array(
+					'item_id'        => 'wrk_other',
+					'title'          => 'Other',
+					'client_id'      => 'cli_x',
+					'client_site_id' => 'sit_x',
+					'role'           => 'primary',
+					'user_id'        => 'usr_a',
+					'hours'          => 80.0,
+					'from'           => '2026-09-14',
+					'to'             => '2026-09-14',
+					'status'         => 'to-do',
+				),
+			),
+			array(
+				'usr_a' => $days,
+				'usr_b' => $days,
+			),
+			'2026-09-07',
+			'2026-09-20',
+			'2026-09-07'
+		);
+
+		$this->assertSame( array(), $impact['over'], 'the second week is full, but this job asks nothing of usr_a in it' );
+	}
+
+	public function test_work_due_before_today_is_weighed_through_the_week_it_lands_on(): void {
+		$proposed = Allocations::proposed( $this->item( array( 'planned_due' => '2026-09-08', 'review_target' => '2026-09-22', 'hours_review' => 1.0 ) ) );
+		$stretches = Impact::stretches_of( $proposed, '2026-09-16' );
+
+		$this->assertSame( array( array( '2026-09-14', '2026-09-27' ) ), $stretches );
+	}
+
+	public function test_a_wednesday_seat_is_weighed_against_its_whole_week(): void {
+		$days = $this->days( '2026-09-07', 7 );
+
+		// usr_a already has thirty-six hours on the Monday; four more on the
+		// Wednesday is forty-four against forty, though Wednesday alone is fine.
+		$impact = Impact::assess(
+			Allocations::proposed( $this->item( array( 'hours_primary' => 8.0, 'planned_due' => '2026-09-09', 'review_target' => '2026-09-09', 'hours_review' => 0.0 ) ) ),
+			array(
+				array(
+					'item_id'        => 'wrk_other',
+					'title'          => 'Other',
+					'client_id'      => 'cli_x',
+					'client_site_id' => 'sit_x',
+					'role'           => 'primary',
+					'user_id'        => 'usr_a',
+					'hours'          => 36.0,
+					'from'           => '2026-09-07',
+					'to'             => '2026-09-07',
+					'status'         => 'to-do',
+				),
+			),
+			array(
+				'usr_a' => $days,
+				'usr_b' => $days,
+			),
+			'2026-09-07',
+			'2026-09-13',
+			'2026-09-01'
+		);
+
+		$this->assertCount( 1, $impact['over'] );
+		$this->assertSame( '2026-09-07', $impact['over'][0]['week_from'] );
+		$this->assertSame( 44.0, $impact['over'][0]['committed'] );
+	}
+
+	public function test_a_week_of_leave_inside_the_stretch_is_not_made_over_by_it(): void {
+		$days = $this->days( '2026-09-07', 14 );
+
+		foreach ( $days as $index => $day ) {
+			if ( $index >= 7 ) {
+				$days[ $index ]['hours'] = 0.0;
+			}
+		}
+
+		$other = array(
+			'item_id'        => 'wrk_other',
+			'title'          => 'Other',
+			'client_id'      => 'cli_x',
+			'client_site_id' => 'sit_x',
+			'role'           => 'primary',
+			'user_id'        => 'usr_a',
+			'hours'          => 4.0,
+			'from'           => '2026-09-16',
+			'to'             => '2026-09-16',
+			'status'         => 'to-do',
+		);
+
+		$impact = Impact::assess(
+			Allocations::proposed( $this->item( array( 'spread_time' => 1, 'hours_primary' => 8.0, 'planned_due' => '2026-09-07', 'review_target' => '2026-09-21', 'hours_review' => 0.0 ) ) ),
+			array( $other ),
+			array(
+				'usr_a' => $days,
+				'usr_b' => $days,
+			),
+			'2026-09-07',
+			'2026-09-20',
+			'2026-09-01'
+		);
+
+		$this->assertSame( array(), $impact['over'], 'leave week: the job adds nothing to it' );
+	}
+
+	public function test_work_due_years_ago_is_still_weighed_in_this_week(): void {
+		$proposed  = Allocations::proposed( $this->item( array( 'planned_due' => '2015-09-08', 'review_target' => '2015-09-08', 'hours_review' => 0.0 ) ) );
+		$stretches = Impact::stretches_of( $proposed, '2026-09-16' );
+
+		$this->assertSame( array( array( '2026-09-14', '2026-09-20' ) ), $stretches );
+	}
+
 	public function test_a_job_that_fits_over_books_nobody(): void {
 		$impact = Impact::assess(
 			Allocations::proposed( $this->item() ),

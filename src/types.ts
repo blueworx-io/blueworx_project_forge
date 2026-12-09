@@ -227,6 +227,10 @@ export interface CapacityPosition {
   available: number;
   committed: number;
   completed: number;
+  /** Both added before they are rounded, so every view counts the same total. */
+  used?: number;
+  /** Whether any work is left, however little it shows as (#663). */
+  open?: boolean;
   remaining: number;
   band: CapacityBand;
 }

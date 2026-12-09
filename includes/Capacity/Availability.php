@@ -78,6 +78,104 @@ final class Availability {
 	}
 
 	/**
+	 * A person's available hours across a period longer than one call reads
+	 * (#663): the period is read in turns of {@see self::MAX_DAYS}, so a task
+	 * that runs for years has every one of its days.
+	 *
+	 * @param string $user_id The person.
+	 * @param string $from    YYYY-MM-DD, inclusive.
+	 * @param string $to      YYYY-MM-DD, inclusive.
+	 * @return array<int, array{date: string, hours: float, base_hours: float, reason: string}>
+	 */
+	public static function across( string $user_id, string $from, string $to ): array {
+		if ( '' === $user_id || '' === $from || '' === $to ) {
+			return array();
+		}
+
+		if ( ! ListMemo::is_on() ) {
+			return self::in_turns( Patterns::history( $user_id ), Unavailability::overlapping( $user_id, $from, $to ), $from, $to );
+		}
+
+		// On a list, a card's long tasks overlap, and many stretches cover the
+		// same days. The person's patterns and days away are read once, and
+		// each day is worked out once and shared by every stretch that holds
+		// it: a copy per stretch held about 90 MB for 100 four-year tasks.
+		$patterns = ListMemo::remember( "patterns-of|{$user_id}", static fn(): array => Patterns::history( $user_id ) );
+		$away     = ListMemo::remember( "away-of|{$user_id}", static fn(): array => Unavailability::overlapping( $user_id, '0001-01-01', '9999-12-31' ) );
+		$known    = ListMemo::remember( "days-of|{$user_id}", static fn(): \ArrayObject => new \ArrayObject() );
+
+		$last = (int) strtotime( $to . ' 00:00:00 UTC' );
+		$day  = (int) strtotime( $from . ' 00:00:00 UTC' );
+		$run  = null;
+		$out  = array();
+
+		// Work out the days not yet known, a run at a time.
+		while ( $day <= $last ) {
+			$date = gmdate( 'Y-m-d', $day );
+
+			if ( ! isset( $known[ $date ] ) ) {
+				$run ??= $day;
+			} elseif ( null !== $run ) {
+				self::learn( $known, $patterns, $away, $run, $day - DAY_IN_SECONDS );
+				$run = null;
+			}
+
+			$day += DAY_IN_SECONDS;
+		}
+
+		if ( null !== $run ) {
+			self::learn( $known, $patterns, $away, $run, $last );
+		}
+
+		for ( $day = (int) strtotime( $from . ' 00:00:00 UTC' ); $day <= $last; $day += DAY_IN_SECONDS ) {
+			$out[] = $known[ gmdate( 'Y-m-d', $day ) ];
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Works out a run of days and keeps each one by its date.
+	 *
+	 * @param \ArrayObject                     $known    Days already worked out, by date.
+	 * @param array<int, array<string, mixed>> $patterns Every pattern for the person.
+	 * @param array<int, array<string, mixed>> $away     Unavailability records for the person.
+	 * @param int                              $first    The run's first day, as a moment.
+	 * @param int                              $last     The run's last day, as a moment.
+	 */
+	private static function learn( \ArrayObject $known, array $patterns, array $away, int $first, int $last ): void {
+		foreach ( self::in_turns( $patterns, $away, gmdate( 'Y-m-d', $first ), gmdate( 'Y-m-d', $last ) ) as $row ) {
+			$known[ $row['date'] ] = $row;
+		}
+	}
+
+	/**
+	 * A period longer than one call of {@see self::calculate()} reads, in turns.
+	 *
+	 * @param array<int, array<string, mixed>> $patterns Every pattern for the person.
+	 * @param array<int, array<string, mixed>> $away     Unavailability records touching the period.
+	 * @param string                           $from     YYYY-MM-DD, inclusive.
+	 * @param string                           $to       YYYY-MM-DD, inclusive.
+	 * @return array<int, array{date: string, hours: float, base_hours: float, reason: string}>
+	 */
+	private static function in_turns( array $patterns, array $away, string $from, string $to ): array {
+		// Compared as moments, not as text: a date past the year 9999 does
+		// not sort as one, and the turns would never end.
+		$last = (int) strtotime( $to . ' 00:00:00 UTC' );
+		$turn = (int) strtotime( $from . ' 00:00:00 UTC' );
+		$out  = array();
+
+		while ( $turn <= $last ) {
+			$end  = min( $turn + ( self::MAX_DAYS - 1 ) * DAY_IN_SECONDS, $last );
+			$part = self::calculate( $patterns, $away, gmdate( 'Y-m-d', $turn ), gmdate( 'Y-m-d', $end ) );
+			$out  = array_merge( $out, $part );
+			$turn = $end + DAY_IN_SECONDS;
+		}
+
+		return $out;
+	}
+
+	/**
 	 * The same answer, for several people at once.
 	 *
 	 * Two queries for the whole studio rather than two per person. The rule
@@ -144,6 +242,12 @@ final class Availability {
 
 		while ( $day <= $to && $seen < self::MAX_DAYS ) {
 			$days[] = self::one_day( $patterns, $day, $off );
+
+			// The last day asked for is the last day read: the day after the
+			// year 9999 is written with five digits, which sorts before it.
+			if ( $day === $to ) {
+				break;
+			}
 
 			$day = gmdate( 'Y-m-d', (int) strtotime( $day . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 			++$seen;

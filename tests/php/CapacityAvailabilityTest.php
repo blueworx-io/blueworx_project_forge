@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 use Blueworx\Forge\Capacity\Availability;
 use Blueworx\Forge\Capacity\Patterns;
 use Blueworx\Forge\Capacity\Unavailability;
+use Blueworx\Forge\Work\ListMemo;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -295,6 +296,79 @@ final class CapacityAvailabilityTest extends TestCase {
 	}
 
 	/**
+	 * A period longer than one read is read in turns, with no day missing or
+	 * counted twice (#663).
+	 */
+	public function test_a_long_period_is_read_in_turns_without_a_gap(): void {
+		$days = Availability::across( 'usr_a', '2026-01-01', '2031-01-01' );
+		$dates = array_column( $days, 'date' );
+
+		$this->assertCount( 1827, $days );
+		$this->assertSame( '2026-01-01', $dates[0] );
+		$this->assertSame( '2031-01-01', $dates[ count( $dates ) - 1 ] );
+		$this->assertSame( $dates, array_values( array_unique( $dates ) ) );
+	}
+
+	/**
+	 * Long tasks that overlap read a person's patterns once, and the same days
+	 * once, for the whole list (#663).
+	 */
+	public function test_long_reads_on_a_list_share_what_they_read(): void {
+		ListMemo::start();
+		$GLOBALS['bwx_forge_test_calls'] = array();
+
+		Availability::across( 'usr_a', '2026-01-05', '2030-01-05' );
+		Availability::across( 'usr_a', '2026-01-05', '2030-01-05' );
+		Availability::across( 'usr_a', '2027-01-04', '2031-01-04' );
+
+		$queries = count( array_filter( $GLOBALS['bwx_forge_test_calls'], static fn( array $call ): bool => 'get_results' === $call[0] ) );
+		ListMemo::stop();
+
+		// The patterns once, and the days away once for the person.
+		$this->assertSame( 2, $queries );
+	}
+
+	/**
+	 * Many long tasks that overlap for one person on a list share one copy of
+	 * each day and one read of the days away, however many distinct stretches
+	 * they cover (#663).
+	 */
+	public function test_many_overlapping_long_reads_share_one_copy_of_each_day(): void {
+		ListMemo::start();
+		$GLOBALS['bwx_forge_test_calls'] = array();
+		$before = memory_get_usage();
+		$kept   = array();
+
+		for ( $i = 0; $i < 100; $i++ ) {
+			$from   = gmdate( 'Y-m-d', (int) strtotime( '2026-01-05 00:00:00 UTC' ) + $i * 7 * DAY_IN_SECONDS );
+			$to     = gmdate( 'Y-m-d', (int) strtotime( $from . ' 00:00:00 UTC' ) + 4 * 365 * DAY_IN_SECONDS );
+			$kept[] = Availability::across( 'usr_a', $from, $to );
+		}
+
+		$grown   = memory_get_usage() - $before;
+		$queries = count( array_filter( $GLOBALS['bwx_forge_test_calls'], static fn( array $call ): bool => 'get_results' === $call[0] ) );
+		ListMemo::stop();
+
+		$this->assertCount( 1461, $kept[99] );
+		$this->assertSame( '2027-11-29', $kept[99][0]['date'] );
+		// The patterns once and the days away once, not once per stretch.
+		$this->assertLessThanOrEqual( 2, $queries );
+		// One copy of each day: a separate copy per stretch held about 90 MB.
+		$this->assertLessThan( 24 * 1024 * 1024, $grown );
+	}
+
+	/**
+	 * A read that ends in the last days of the year 9999 stops at its end
+	 * rather than turning into a date that sorts before it (#663).
+	 */
+	public function test_a_period_ending_in_year_9999_ends(): void {
+		$days = Availability::across( 'usr_a', '9999-01-01', '9999-12-31' );
+
+		$this->assertCount( 365, $days );
+		$this->assertSame( '9999-12-31', $days[ count( $days ) - 1 ]['date'] );
+	}
+
+	/**
 	 * The expansion is clipped to the period asked about, not to the record.
 	 */
 	public function test_leave_running_past_the_period_is_clipped_to_it(): void {
@@ -305,5 +379,19 @@ final class CapacityAvailabilityTest extends TestCase {
 		);
 
 		$this->assertSame( array( '2026-03-02', '2026-03-03', '2026-03-04' ), array_keys( $days ) );
+	}
+
+	/**
+	 * Leave on the last day of the year 9999 ends there, rather than turning
+	 * into a five-digit year that sorts before it and never ends (#663).
+	 */
+	public function test_leave_on_the_last_day_of_year_9999_ends(): void {
+		$days = Unavailability::expand(
+			array( $this->away( '9999-12-30', '9999-12-31' ) ),
+			'9999-12-01',
+			'9999-12-31'
+		);
+
+		$this->assertSame( array( '9999-12-30', '9999-12-31' ), array_keys( $days ) );
 	}
 }

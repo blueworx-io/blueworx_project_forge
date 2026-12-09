@@ -340,13 +340,31 @@ final class CapacityAllocationsTest extends TestCase {
 		}
 	}
 
-	public function test_a_stretch_longer_than_availability_can_read_stays_on_one_day(): void {
+	public function test_a_stretch_longer_than_one_availability_read_still_runs_the_whole_way(): void {
 		$allocation = Allocations::from_item(
 			$this->item(
 				array(
 					'spread_time'    => 1,
 					'planned_due'    => '2026-09-08',
-					'review_target'  => '2036-09-08',
+					'review_target'  => '2031-09-08',
+					'hours_review'   => 0.0,
+					'release_target' => '',
+				)
+			)
+		)[0];
+
+		$this->assertSame( Allocations::PRIMARY, $allocation['role'] );
+		$this->assertSame( '2026-09-08', $allocation['from'] );
+		$this->assertSame( '2031-09-07', $allocation['to'], 'no later workday is left unbooked' );
+	}
+
+	public function test_a_mistyped_year_stays_on_one_day(): void {
+		$allocation = Allocations::from_item(
+			$this->item(
+				array(
+					'spread_time'    => 1,
+					'planned_due'    => '2026-09-08',
+					'review_target'  => '2206-09-08',
 					'hours_review'   => 0.0,
 					'release_target' => '',
 				)
@@ -356,6 +374,44 @@ final class CapacityAllocationsTest extends TestCase {
 		$this->assertSame( Allocations::PRIMARY, $allocation['role'] );
 		$this->assertSame( '2026-09-08', $allocation['from'] );
 		$this->assertSame( '2026-09-08', $allocation['to'] );
+	}
+
+	public function test_a_few_hours_over_years_are_not_all_piled_on_the_last_days(): void {
+		$days = array();
+
+		for ( $offset = 0; $offset < 1300; $offset++ ) {
+			$days[] = array(
+				'date'  => gmdate( 'Y-m-d', strtotime( '2026-09-01 +' . $offset . ' days' ) ),
+				'hours' => 8.0,
+			);
+		}
+
+		$spread = Allocations::spread(
+			array(
+				'from'  => '2026-09-01',
+				'to'    => gmdate( 'Y-m-d', strtotime( '2026-09-01 +1299 days' ) ),
+				'hours' => 5.0,
+			),
+			$days
+		);
+
+		$this->assertSame( 5.0, round( array_sum( $spread ), 2 ) );
+		$this->assertGreaterThan( 0.0, array_sum( array_slice( $spread, 0, 650 ) ), 'the first half of the stretch is not left empty' );
+		$this->assertGreaterThan( 0.0, array_sum( array_slice( $spread, 650 ) ) );
+	}
+
+	public function test_eight_hours_over_three_days_adds_back_to_eight(): void {
+		$spread = Allocations::spread(
+			array(
+				'from'  => '2026-09-07',
+				'to'    => '2026-09-09',
+				'hours' => 8.0,
+			),
+			$this->week()
+		);
+
+		$this->assertSame( 8.0, round( array_sum( $spread ), 6 ) );
+		$this->assertCount( 3, $spread );
 	}
 
 	public function test_hours_over_many_days_never_leave_a_day_below_zero(): void {

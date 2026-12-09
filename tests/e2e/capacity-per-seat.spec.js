@@ -130,3 +130,55 @@ test( 'spread time puts the hours along the stretch, and unticking puts them bac
 
   await admin.context.close();
 } );
+
+// #663. A stretch longer than three years still has its hours on the days past
+// the old cutoff of 1,100 days, not only on the first stretch of it.
+test( 'spread time books hours on the days of a very long stretch, past the old cutoff', async ( { browser, baseURL } ) => {
+  test.setTimeout( 240_000 );
+
+  const admin = await Forge.signedIn( browser, baseURL, process.env.WP_ADMIN_USER ?? 'admin', process.env.WP_ADMIN_PASS ?? 'admin' );
+  const { client, site } = await Forge.makeSite( admin.api, `Long Co ${ RUN }`, `long${ RUN }` );
+  const person = await Forge.makePerson( admin.api, client.id, 'staff', `long${ RUN }` );
+  await Forge.setHours( admin.api, person.id, 8 );
+
+  const today = ( await admin.api.get( '/standup' ) ).today;
+  const day = ( offset ) => {
+    const at = new Date( `${ today }T00:00:00Z` );
+    at.setUTCDate( at.getUTCDate() + offset );
+    return at.toISOString().slice( 0, 10 );
+  };
+
+  const made = await Forge.makeItem( admin.api, site.id, { title: `Long ${ RUN }` } );
+  expect( made.status(), await made.text() ).toBe( 200 );
+  const item = ( await made.json() ).item;
+
+  // Forty hours from tomorrow to the day before a review about four years on.
+  const edited = await admin.api.patch( `/work-items/${ item.id }`, {
+    primary_user_id: person.id,
+    hours_primary: 40,
+    planned_due: day( 1 ),
+    review_target: day( 1500 ),
+    spread_time: true,
+    record_version: item.record_version,
+  } );
+  expect( edited.status(), await edited.text() ).toBe( 200 );
+  const moved = await admin.api.post( `/work-items/${ item.id }/override`, { to: 'in-development', reason: 'Set up for the test.', record_version: ( await edited.json() ).item.record_version } );
+  expect( moved.status(), await moved.text() ).toBe( 200 );
+
+  const booked = async ( from, to ) => {
+    const answer = await admin.api.get( `/capacity/person/${ person.id }?from=${ day( from ) }&to=${ day( to ) }` );
+    let sum = 0;
+
+    for ( const one of answer.allocations.filter( ( found ) => found.item_id === item.id ) ) {
+      sum += Object.values( one.by_day ).reduce( ( total, hours ) => total + hours, 0 );
+    }
+
+    return sum;
+  };
+
+  // Past day 1,100 the hours are still there, and the early days are not left empty.
+  expect( await booked( 1150, 1400 ) ).toBeGreaterThan( 0 );
+  expect( await booked( 2, 250 ) ).toBeGreaterThan( 0 );
+
+  await admin.context.close();
+} );

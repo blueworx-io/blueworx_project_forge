@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.240.3] - 2026-12-09
+
+### Fixed
+
+- Spread time now books every workday of a long task, not just the first three years. The check when a task moves into Up next or In development weighs the whole stretch, a week at a time, and small shares of an hour are no longer rounded away (#663).
+- Many long tasks for one person no longer slow the Up next list or use up its memory, and the Capacity bar fills fully when someone is overbooked (#663).
+- A Capacity day with a few seconds of work left no longer says "all done", and the rules page now says a day counts as over hours from a hundredth of an hour (#663).
+
 ## [2.240.2] - 2026-12-08
 
 ### Fixed
