@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // #663. A Capacity cell's bar: finished work first, then what is still to do.
 // It runs full and no further, and a cell that says Over is never part empty.
 
-import { capacityFill } from '../../src/capacity-fill.mjs';
+import { capacityAllDone, capacityFill } from '../../src/capacity-fill.mjs';
 
 test('an overbooked cell fills the whole bar, even when its parts were rounded apart', () => {
   // 0.03 used against 0.02 available, its parts rounded to 0.01 each.
@@ -29,4 +29,17 @@ test('time used with no hours set fills the bar', () => {
   const share = capacityFill({ used: 2, available: 0, committed: 2, completed: 0 });
 
   assert.equal(share.done + share.todo, 1);
+});
+
+test('a cell with work left too small to show is not all done', () => {
+  assert.equal(capacityAllDone({ committed: 0, completed: 2, open: true }), false);
+});
+
+test('a cell with only finished work is all done', () => {
+  assert.equal(capacityAllDone({ committed: 0, completed: 2, open: false }), true);
+});
+
+test('a cell from before the server said whether work is left goes by the hours', () => {
+  assert.equal(capacityAllDone({ committed: 0, completed: 2 }), true);
+  assert.equal(capacityAllDone({ committed: 1, completed: 2 }), false);
 });

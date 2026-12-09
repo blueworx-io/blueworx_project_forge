@@ -491,7 +491,7 @@ export const RULES: RuleSection[] = [
         why: 'The team can look ahead, not just at today.',
       },
       {
-        what: 'Over hours on the standup flags anyone with a day in the next seven that is over their hours, however little, using the same day-by-day figures as Capacity. It names each day, the tasks filling it, and links to their capacity.',
+        what: 'Over hours on the standup flags anyone with a day in the next seven that is over their hours by a hundredth of an hour (under a minute) or more, using the same day-by-day figures as Capacity. It names each day, the tasks filling it, and links to their capacity.',
         why: 'A warning is only useful if it says where the problem is and matches what Capacity shows.',
       },
       {

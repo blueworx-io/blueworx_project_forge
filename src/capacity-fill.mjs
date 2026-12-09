@@ -29,3 +29,17 @@ export function capacityFill(position) {
 
   return { done: whole * (Math.max(0, position.completed) / parts), todo: whole * (Math.max(0, position.committed) / parts) };
 }
+
+/**
+ * Some time used, and none of it still to do (#650). Goes by whether the
+ * server says work is left, since a few seconds still to do round to nothing
+ * on screen but leave the day unfinished (#663).
+ *
+ * @param {{ committed: number, completed: number, open?: boolean }} position A cell.
+ * @returns {boolean}
+ */
+export function capacityAllDone(position) {
+  const left = position.open ?? position.committed > 0;
+
+  return !left && 0 < position.completed;
+}

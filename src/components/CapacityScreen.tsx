@@ -13,7 +13,7 @@ import { api, isDenied, messageFor } from '../api';
 import { useLiveReload } from '../live';
 import { Aside } from '../kit';
 import { durationLabel } from '../duration.mjs';
-import { capacityFill } from '../capacity-fill.mjs';
+import { capacityAllDone, capacityFill } from '../capacity-fill.mjs';
 import { ItemPanel } from './ItemPanel';
 import { Screen } from './States';
 
@@ -133,9 +133,9 @@ function fill( position: CapacityPosition ): { done: number; todo: number } {
   return capacityFill( position );
 }
 
-/** Some time used, and none of it still to do (#650). */
+/** Some time used, and none of it still to do (#650, #663). */
 function allDone( position: CapacityPosition ): boolean {
-  return 0 >= position.committed && 0 < position.completed;
+  return capacityAllDone( position );
 }
 
 /**

@@ -61,6 +61,17 @@ final class CapacityPositionTest extends TestCase {
 		$this->assertSame( 40.0, $position['used'] );
 	}
 
+	public function test_work_left_too_small_to_show_still_counts_as_work_left(): void {
+		$position = Position::calculate( 8.0, 0.004, true, 2.0 );
+
+		$this->assertSame( 0.0, $position['committed'], 'too small to show' );
+		$this->assertTrue( $position['open'], 'but the day is not all done' );
+	}
+
+	public function test_a_day_with_only_finished_work_has_none_left(): void {
+		$this->assertFalse( Position::calculate( 8.0, 0.0, true, 2.0 )['open'] );
+	}
+
 	public function test_a_person_nobody_has_set_up_is_not_a_person_with_no_room(): void {
 		$position = Position::calculate( 0.0, 0.0, false );
 
