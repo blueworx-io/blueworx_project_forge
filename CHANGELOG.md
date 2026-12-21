@@ -14,6 +14,10 @@ commits and pull requests.
 
 - The rules page now says on the calendar rule that an urgent reminder moves into Today in My tasks at once, before its first day, as the priority rule above it already says. Nothing else changes: reminders already carry a priority, and an urgent one already shows in Today and on the standup (#732).
 
+### Changed
+
+- The settings-style admin screens on the studio and client sites take the shared design system's latest look: slightly larger buttons and boxes, field labels in normal case rather than capitals, and softer greys.
+
 ## [2.240.2] - 2026-12-08
 
 ### Fixed

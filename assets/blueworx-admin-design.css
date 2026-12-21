@@ -32,8 +32,8 @@
 :root{
   /* Brand */
   --bw-ink:#0A0C29;
-  --bw-ink-soft:#5B5D74;
-  --bw-ink-dim:#9498AD;
+  --bw-ink-soft:#4B5563;
+  --bw-ink-dim:#6B7280;
   --bw-brand:#4F46E5;
   --bw-brand-deep:#4338CA;
   --bw-brand-wash:#EEEDFC;
@@ -42,10 +42,11 @@
   /* Neutrals */
   --bw-white:#FFFFFF;
   --bw-paper:#FFFFFF;
-  --bw-canvas:#F7F8FC;
-  --bw-field:#F5F6FB;
-  --bw-line:#ECEDF3;
-  --bw-line-strong:#DCDEE8;
+  --bw-canvas:#F9FAFB;
+  --bw-field:#F9FAFB;
+  --bw-hover:#F3F4F6;
+  --bw-line:#E5E7EB;
+  --bw-line-strong:#D1D5DB;
 
   /* Status — WordPress core admin hues */
   --bw-success:#00A32A;
@@ -85,7 +86,7 @@
   --bw-size-title:24px;
   --bw-size-h3:18px;
   --bw-size-lede:14px;
-  --bw-size-body:13px;
+  --bw-size-body:14px;
   --bw-size-input:14px;
   --bw-size-sm:12px;
   --bw-size-2xs:10px;
@@ -101,7 +102,8 @@
   --bw-weight-semibold:600;
   --bw-weight-bold:700;
 
-  /* Eyebrows, field labels and table headers: 11px uppercase, wide tracking. */
+  /* Eyebrows and group labels: 11px uppercase, wide tracking. Field labels, badges,
+     tabs and table headers are sentence case, like Spectra and SureForms. */
   --bw-track-label:.08em;
   --bw-track-eyebrow:.14em;
   --bw-track-panel:.11em;
@@ -131,12 +133,12 @@
   /* The save bar is pinned to the window, so it no longer takes up room in the
      page. This is the room the page keeps for it: its padding, its control and
      its top border, so the last card never ends up underneath it. */
-  --bw-savebar-h:67px;
+  --bw-savebar-h:73px;
   --bw-field-gap:18px;
   --bw-stack-gap:20px;
 
-  --bw-control-h:34px;
-  --bw-control-h-sm:28px;
+  --bw-control-h:40px;
+  --bw-control-h-sm:32px;
   /* A comfortable reading measure. No component applies it any more: body and
      help text now run the width of whatever holds them and wrap only when the
      screen makes them, which is what these admin screens are asked for. Kept as
@@ -158,9 +160,9 @@
    something floats above the page. Never both a heavy border and a heavy shadow. */
 :root{
   --bw-shadow-none:none;
-  --bw-shadow-card:0 1px 2px rgb(10 12 41 / .05);
-  --bw-shadow-raised:0 2px 6px -1px rgb(10 12 41 / .10);
-  --bw-shadow-overlay:0 24px 48px -16px rgb(10 12 41 / .28);
+  --bw-shadow-card:0 1px 2px rgb(0 0 0 / .05);
+  --bw-shadow-raised:0 4px 6px -1px rgb(0 0 0 / .10),0 2px 4px -2px rgb(0 0 0 / .10);
+  --bw-shadow-overlay:0 20px 25px -5px rgb(0 0 0 / .10),0 8px 10px -6px rgb(0 0 0 / .10);
   --bw-shadow-bar:0 -8px 20px -14px rgb(0 0 0 / .35);
   --bw-focus-ring:0 0 0 2px var(--bw-brand);
   --bw-scrim:rgb(10 12 41 / .45);
@@ -208,9 +210,9 @@
 
   /* Controls */
   --bw-control-bg:var(--bw-white);
-  --bw-control-bg-hover:var(--bw-field);
+  --bw-control-bg-hover:var(--bw-hover);
   --bw-control-text:var(--bw-ink);
-  --bw-control-radius:var(--bw-radius-md);
+  --bw-control-radius:var(--bw-radius-sm);
   --bw-primary-bg:var(--bw-brand);
   --bw-primary-bg-hover:var(--bw-brand-deep);
   --bw-primary-text:#FFFFFF;
@@ -244,20 +246,20 @@
 
 /* --- Components — core (button, badge, chip, icon, avatar, tooltip) ---------- */
 /* Core controls */
-.bw-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--bw-space-3);height:var(--bw-control-h);padding:0 14px;border-radius:var(--bw-control-radius);border:1px solid transparent;font-family:var(--bw-font-body);font-size:var(--bw-size-body);font-weight:var(--bw-weight-medium);line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer;transition:var(--bw-transition-control)}
+.bw-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--bw-space-3);height:var(--bw-control-h);padding:0 16px;border-radius:var(--bw-control-radius);border:1px solid transparent;font-family:var(--bw-font-body);font-size:var(--bw-size-body);font-weight:var(--bw-weight-semibold);line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer;transition:var(--bw-transition-control)}
 .bw-btn--primary{background:var(--bw-primary-bg);color:var(--bw-primary-text);border-color:var(--bw-primary-bg)}
 .bw-btn--primary:hover{background:var(--bw-primary-bg-hover);border-color:var(--bw-primary-bg-hover);color:var(--bw-primary-text)}
 .bw-btn--primary:active{background:var(--bw-primary-bg-hover)}
-.bw-btn--secondary{background:var(--bw-control-bg);color:var(--bw-control-text);border-color:var(--bw-border-field)}
-.bw-btn--secondary:hover{background:var(--bw-control-bg-hover);border-color:var(--bw-border-strong);color:var(--bw-control-text)}
+.bw-btn--secondary{background:var(--bw-surface-sunken);color:var(--bw-control-text);border-color:var(--bw-border);box-shadow:var(--bw-shadow-card)}
+.bw-btn--secondary:hover{background:var(--bw-control-bg-hover);border-color:var(--bw-border);color:var(--bw-control-text)}
 .bw-btn--ghost{background:transparent;color:var(--bw-text-muted);border-color:transparent}
 .bw-btn--ghost:hover{background:var(--bw-control-bg-hover);color:var(--bw-text-body)}
 .bw-btn--danger{background:var(--bw-danger-bg);color:#fff;border-color:var(--bw-danger-bg)}
 .bw-btn--danger:hover{background:var(--bw-danger-bg-hover);border-color:var(--bw-danger-bg-hover);color:#fff}
 .bw-btn--link{height:auto;padding:0;background:none;border:0;color:var(--bw-text-link);text-decoration:underline;text-underline-offset:2px;font-weight:var(--bw-weight-regular)}
 .bw-btn--link:hover{color:var(--bw-text-link-hover)}
-.bw-btn--sm{height:var(--bw-control-h-sm);padding:0 10px;font-size:var(--bw-size-sm)}
-.bw-btn--lg{height:40px;padding:0 18px;font-size:var(--bw-size-lede)}
+.bw-btn--sm{height:var(--bw-control-h-sm);padding:0 12px;font-size:var(--bw-size-body)}
+.bw-btn--lg{height:48px;padding:0 20px;font-size:16px}
 .bw-btn--block{display:flex;width:100%}
 .bw-btn[disabled],.bw-btn[aria-disabled="true"]{opacity:var(--bw-disabled-opacity);cursor:not-allowed;pointer-events:none}
 .bw-btn .bw-icon{width:16px;height:16px}
@@ -279,8 +281,8 @@
 .bw-icon--22{width:22px;height:22px}
 .bw-icon--28{width:28px;height:28px}
 
-.bw-badge{display:inline-flex;align-items:center;gap:var(--bw-space-2);padding:3px 8px;border-radius:var(--bw-radius-pill);font-size:var(--bw-size-xs);font-weight:var(--bw-weight-semibold);letter-spacing:var(--bw-track-label);text-transform:uppercase;line-height:1.4;white-space:nowrap}
-.bw-badge--neutral{background:var(--bw-field);color:var(--bw-text-muted)}
+.bw-badge{display:inline-flex;align-items:center;gap:var(--bw-space-2);padding:2px 8px;border:1px solid transparent;border-radius:var(--bw-radius-pill);font-size:var(--bw-size-sm);font-weight:var(--bw-weight-medium);line-height:1.34;white-space:nowrap}
+.bw-badge--neutral{background:var(--bw-surface-sunken);border-color:var(--bw-border);color:var(--bw-text-body)}
 .bw-badge--accent{background:var(--bw-brand-wash);color:var(--bw-text-accent)}
 .bw-badge--success{background:var(--bw-success-wash);color:var(--bw-success-deep)}
 .bw-badge--warning{background:var(--bw-warning-wash);color:var(--bw-warning-deep)}
@@ -341,20 +343,20 @@
 /* --- Components — forms ------------------------------------------------------ */
 /* Form controls */
 .bw-field{display:flex;flex-direction:column;gap:var(--bw-space-3)}
-.bw-field__label{font-size:var(--bw-size-xs);letter-spacing:var(--bw-track-label);text-transform:uppercase;color:var(--bw-text-muted);font-weight:var(--bw-weight-semibold)}
+.bw-field__label{font-size:var(--bw-size-body);color:var(--bw-text-heading);font-weight:var(--bw-weight-medium)}
 .bw-field__req{color:var(--bw-text-danger);margin-left:2px}
-.bw-field__help{font-size:var(--bw-size-sm);color:var(--bw-text-muted);margin:0}
+.bw-field__help{font-size:var(--bw-size-body);color:var(--bw-text-muted);margin:0}
 .bw-field__error{font-size:var(--bw-size-sm);color:var(--bw-text-danger);margin:0}
 .bw-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--bw-field-gap)}
 .bw-fields--single{grid-template-columns:1fr}
 .bw-field--wide{grid-column:1/-1}
 @media (max-width:782px){.bw-fields{grid-template-columns:1fr}}
 
-.bw-input,.bw-textarea,.bw-select__el{width:100%;font-family:var(--bw-font-body);font-size:var(--bw-size-input);color:var(--bw-control-text);background:var(--bw-control-bg);border:1px solid var(--bw-border-field);border-radius:var(--bw-control-radius);transition:var(--bw-transition-control)}
+.bw-input,.bw-textarea,.bw-select__el{width:100%;font-family:var(--bw-font-body);font-size:var(--bw-size-input);color:var(--bw-control-text);background:var(--bw-control-bg);border:1px solid var(--bw-border-field);border-radius:var(--bw-control-radius);box-shadow:var(--bw-shadow-card);transition:var(--bw-transition-control)}
 .bw-input,.bw-select__el{height:var(--bw-control-h);padding:0 12px}
 .bw-textarea{padding:9px 12px;min-height:96px;line-height:var(--bw-lh-body);resize:vertical}
 .bw-input:hover,.bw-textarea:hover,.bw-select__el:hover{border-color:var(--bw-border-strong)}
-.bw-input:focus,.bw-textarea:focus,.bw-select__el:focus{border-color:var(--bw-focus-color);outline:var(--bw-focus-width) solid var(--bw-focus-color);outline-offset:var(--bw-focus-offset)}
+.bw-input:focus,.bw-textarea:focus,.bw-select__el:focus{border-color:var(--bw-focus-color);box-shadow:none;outline:var(--bw-focus-width) solid var(--bw-focus-color);outline-offset:var(--bw-focus-offset)}
 .bw-input::placeholder,.bw-textarea::placeholder{color:var(--bw-text-faint)}
 .bw-input[disabled],.bw-textarea[disabled],.bw-select__el[disabled]{background:var(--bw-surface-sunken);color:var(--bw-text-faint);cursor:not-allowed}
 .bw-input--invalid,.bw-textarea--invalid,.bw-select__el--invalid{border-color:var(--bw-danger)}
@@ -367,7 +369,7 @@
    below has the same problem and takes the same answer: match on the element as
    well, so this weighs what WordPress's rule weighs and sits later in the
    cascade. */
-input.bw-input,textarea.bw-textarea{border:1px solid var(--bw-border-field);border-radius:var(--bw-control-radius);background-color:var(--bw-control-bg);color:var(--bw-control-text);font-size:var(--bw-size-input);box-shadow:none}
+input.bw-input,textarea.bw-textarea{border:1px solid var(--bw-border-field);border-radius:var(--bw-control-radius);background-color:var(--bw-control-bg);color:var(--bw-control-text);font-size:var(--bw-size-input);box-shadow:var(--bw-shadow-card)}
 input.bw-input{height:var(--bw-control-h);min-height:0;line-height:normal;padding:0 12px}
 input.bw-input--sm{height:var(--bw-control-h-sm);font-size:var(--bw-size-body);padding:0 10px}
 textarea.bw-textarea{min-height:96px;line-height:var(--bw-lh-body);padding:9px 12px}
@@ -405,7 +407,7 @@ input.bw-input--mono,textarea.bw-textarea--mono{font-family:var(--bw-font-mono);
 .bw-check{display:inline-flex;align-items:flex-start;gap:var(--bw-space-4);cursor:pointer;font-size:var(--bw-size-body);color:var(--bw-text-body);line-height:1.4}
 .bw-check input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--bw-brand);cursor:pointer}
 .bw-check__text{display:flex;flex-direction:column;gap:2px}
-.bw-check__help{font-size:var(--bw-size-sm);color:var(--bw-text-muted)}
+.bw-check__help{font-size:var(--bw-size-body);color:var(--bw-text-muted)}
 .bw-check[data-disabled="true"]{opacity:var(--bw-disabled-opacity);cursor:not-allowed}
 .bw-radiogroup{display:flex;flex-direction:column;gap:var(--bw-space-5)}
 .bw-radiogroup--row{flex-direction:row;gap:var(--bw-space-8);flex-wrap:wrap}
@@ -424,10 +426,10 @@ input.bw-input--mono,textarea.bw-textarea--mono{font-family:var(--bw-font-mono);
 /* appearance:none as well as opacity, because wp-admin draws its own tick on a
    checked checkbox and a transparent one is still painted furniture. */
 .bw-switch input{position:absolute;inset:0;appearance:none;-webkit-appearance:none;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
-.bw-switch__track{position:relative;width:40px;height:22px;border-radius:var(--bw-radius-pill);background:var(--bw-line-strong);flex:none;transition:background var(--bw-dur) var(--bw-ease)}
-.bw-switch__thumb{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:var(--bw-shadow-card);transition:transform var(--bw-dur) var(--bw-ease)}
+.bw-switch__track{position:relative;width:44px;height:24px;border-radius:var(--bw-radius-pill);background:var(--bw-line-strong);flex:none;transition:background var(--bw-dur) var(--bw-ease)}
+.bw-switch__thumb{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:var(--bw-shadow-card);transition:transform var(--bw-dur) var(--bw-ease)}
 .bw-switch input:checked+.bw-switch__track{background:var(--bw-brand)}
-.bw-switch input:checked+.bw-switch__track .bw-switch__thumb{transform:translateX(18px)}
+.bw-switch input:checked+.bw-switch__track .bw-switch__thumb{transform:translateX(20px)}
 .bw-switch input:focus-visible+.bw-switch__track{outline:var(--bw-focus-width) solid var(--bw-focus-color);outline-offset:2px}
 
 /* A switch nobody can move says so: it stops answering the pointer, the whole
@@ -439,8 +441,8 @@ input.bw-input--mono,textarea.bw-textarea--mono{font-family:var(--bw-font-mono);
 .bw-switch input:disabled+.bw-switch__track{opacity:var(--bw-disabled-opacity)}
 .bw-switch input:disabled~.bw-switch__label{opacity:var(--bw-disabled-opacity)}
 
-.bw-switch__label{order:-1;flex:1 1 auto;min-width:0;font-size:var(--bw-size-body);color:var(--bw-text-body)}
-.bw-switch__label small{display:block;font-size:var(--bw-size-sm);color:var(--bw-text-muted)}
+.bw-switch__label{order:-1;flex:1 1 auto;min-width:0;font-size:var(--bw-size-body);font-weight:var(--bw-weight-medium);color:var(--bw-text-heading)}
+.bw-switch__label small{display:block;font-size:var(--bw-size-body);font-weight:var(--bw-weight-regular);color:var(--bw-text-muted)}
 
 .bw-media{display:flex;align-items:center;gap:var(--bw-space-7);flex-wrap:wrap}
 .bw-media__img{display:block;max-height:56px;max-width:96px;border-radius:var(--bw-radius-sm);border:1px solid var(--bw-border)}
@@ -466,7 +468,7 @@ input.bw-input--mono,textarea.bw-textarea--mono{font-family:var(--bw-font-mono);
 .bw-formrow__label{font-size:var(--bw-size-body);font-weight:var(--bw-weight-semibold);color:var(--bw-text-heading);padding-top:8px;display:flex;align-items:center;gap:var(--bw-space-3)}
 .bw-formrow__req{color:var(--bw-text-danger)}
 .bw-formrow__control{display:flex;flex-direction:column;gap:var(--bw-space-4);min-width:0}
-.bw-formrow__help{font-size:var(--bw-size-sm);color:var(--bw-text-muted);margin:0}
+.bw-formrow__help{font-size:var(--bw-size-body);color:var(--bw-text-muted);margin:0}
 @media (max-width:782px){.bw-formrow{grid-template-columns:1fr;gap:var(--bw-space-4)}.bw-formrow__label{padding-top:0}}
 
 .bw-colorfield{display:flex;align-items:center;gap:var(--bw-space-5)}
@@ -586,10 +588,10 @@ input.bw-titleinput:focus{border-color:var(--bw-brand);box-shadow:none}
    and the responsive behaviour stay the page body's. */
 .bw-page__body--single{max-width:calc(760px + (var(--bw-pad) * 2))}
 
-.bw-pagehead{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;row-gap:var(--bw-space-7);gap:var(--bw-space-9);padding:var(--bw-space-10) var(--bw-pad) var(--bw-space-8);border-bottom:1px solid var(--bw-border);background:var(--bw-surface-card)}
+.bw-pagehead{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;row-gap:var(--bw-space-7);gap:var(--bw-space-9);padding:var(--bw-space-9) var(--bw-pad) var(--bw-space-8);border-bottom:1px solid var(--bw-border);background:var(--bw-surface-card)}
 .bw-pagehead__titles{display:flex;flex-direction:column;min-width:0;flex:1 1 420px}
 .bw-pagehead__eyebrow{font-size:var(--bw-size-xs);letter-spacing:var(--bw-track-eyebrow);text-transform:uppercase;color:var(--bw-text-accent);margin:0 0 var(--bw-space-3);font-weight:var(--bw-weight-semibold)}
-.bw-pagehead__h1{font-family:var(--bw-font-display);font-size:var(--bw-size-h1);font-weight:var(--bw-weight-semibold);line-height:var(--bw-lh-tight);margin:0;color:var(--bw-text-heading)}
+.bw-pagehead__h1{font-family:var(--bw-font-display);font-size:var(--bw-size-title);font-weight:var(--bw-weight-semibold);line-height:var(--bw-lh-tight);margin:0;color:var(--bw-text-heading)}
 .bw-pagehead__lede{font-size:var(--bw-size-lede);color:var(--bw-text-muted);margin:var(--bw-space-4) 0 0}
 .bw-pagehead__actions{display:flex;align-items:center;gap:var(--bw-space-5);flex:0 1 auto;flex-wrap:wrap;row-gap:var(--bw-space-5);justify-content:flex-end;margin-left:auto}
 @media (max-width:782px){.bw-pagehead{flex-direction:column;align-items:flex-start}}
@@ -618,18 +620,21 @@ input.bw-titleinput:focus{border-color:var(--bw-brand);box-shadow:none}
 .bw-card--flush .bw-card__body{padding:0}
 .bw-card--sunken{background:var(--bw-surface-sunken);box-shadow:none}
 
-.bw-secnav{flex:0 0 220px;display:flex;flex-direction:column;gap:var(--bw-space-2)}
-.bw-secnav__item{display:flex;justify-content:space-between;align-items:center;gap:var(--bw-space-4);padding:var(--bw-space-5) 14px;border-radius:var(--bw-control-radius);border:1px solid transparent;font-size:var(--bw-size-body);color:var(--bw-text-muted);text-decoration:none;background:none;cursor:pointer;text-align:left;transition:var(--bw-transition-control)}
-.bw-secnav__item:hover{border-color:var(--bw-border);color:var(--bw-text-body)}
-.bw-secnav__item.is-active{background:linear-gradient(90deg,var(--bw-brand-wash),color-mix(in oklab,var(--bw-brand-wash) 45%,var(--bw-surface-card)));color:var(--bw-text-accent);border-color:var(--bw-brand);font-weight:var(--bw-weight-medium)}
-.bw-secnav__item.is-active:hover{border-color:var(--bw-brand);color:var(--bw-text-accent)}
+.bw-secnav{flex:0 0 240px;display:flex;flex-direction:column;gap:var(--bw-space-2)}
+.bw-secnav__item{display:flex;justify-content:space-between;align-items:center;gap:var(--bw-space-4);padding:10px 12px;border-radius:var(--bw-radius-sm);border:0;font-size:var(--bw-size-body);color:var(--bw-text-muted);text-decoration:none;background:none;cursor:pointer;text-align:left;transition:var(--bw-transition-control)}
+.bw-secnav__item:hover{background:var(--bw-hover);color:var(--bw-text-heading)}
+.bw-secnav__item.is-active{background:var(--bw-brand-wash);color:var(--bw-text-accent);font-weight:var(--bw-weight-medium)}
+.bw-secnav__item.is-active:hover{background:var(--bw-brand-wash);color:var(--bw-text-accent)}
 .bw-secnav__meta{font-size:var(--bw-size-xs);opacity:.7}
 @media (max-width:782px){.bw-page__body{flex-direction:column;align-items:stretch}.bw-secnav{flex:0 0 auto;flex-direction:row;flex-wrap:wrap;width:100%}}
 
-.bw-tabs{display:flex;gap:var(--bw-space-3);padding:14px var(--bw-pad) 0;border-bottom:1px solid var(--bw-border);overflow-x:auto;background:var(--bw-surface-card)}
+.bw-tabs{display:flex;gap:var(--bw-space-9);padding:0 var(--bw-pad);border-bottom:1px solid var(--bw-border);overflow-x:auto;background:var(--bw-surface-card)}
 .bw-tabs--inset{padding-left:0;padding-right:0;background:none}
-.bw-tab{flex:none;appearance:none;border:0;background:transparent;font-family:var(--bw-font-body);font-size:var(--bw-size-sm);letter-spacing:.1em;text-transform:uppercase;font-weight:var(--bw-weight-medium);color:var(--bw-text-muted);padding:var(--bw-space-5) var(--bw-space-6);cursor:pointer;border-bottom:2px solid transparent;text-decoration:none;white-space:nowrap;transition:var(--bw-transition-control)}
+.bw-tab{flex:none;appearance:none;border:0;background:transparent;display:inline-flex;align-items:center;height:56px;font-family:var(--bw-font-body);font-size:var(--bw-size-body);font-weight:var(--bw-weight-medium);color:var(--bw-text-muted);padding:0 var(--bw-space-2);cursor:pointer;border-bottom:2px solid transparent;text-decoration:none;white-space:nowrap;transition:var(--bw-transition-control)}
 .bw-tab:hover{color:var(--bw-text-body)}
+/* The tab is as tall as the strip, which clips anything outside it, so the focus
+   ring is drawn inside the tab. */
+.bw-tab:focus-visible,.bw-admin .bw-tab:focus-visible{outline:var(--bw-focus-width) solid var(--bw-focus-color);outline-offset:-2px}
 .bw-tab.is-active{color:var(--bw-text-heading);border-bottom-color:var(--bw-brand)}
 .bw-tab__count{margin-left:var(--bw-space-3);font-size:var(--bw-size-xs);color:var(--bw-text-faint)}
 
@@ -638,13 +643,35 @@ input.bw-titleinput:focus{border-color:var(--bw-brand);box-shadow:none}
    — on a short screen it simply came to rest wherever the content stopped, with
    dead space below it and Save floating in the middle of the window. Fixed, it
    is in the same place on every screen whatever the content does. */
-.bw-savebar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--bw-space-7);padding:var(--bw-space-7) var(--bw-pad);background:var(--bw-surface-card);border-top:1px solid var(--bw-border);box-shadow:var(--bw-shadow-bar)}
-.bw-savebar__hint{margin:0 auto 0 0;font-size:var(--bw-size-body);color:var(--bw-text-muted);display:flex;align-items:center;gap:var(--bw-space-4)}
+.bw-savebar{box-sizing:border-box;max-height:50vh;overflow-y:auto;position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--bw-space-7);padding:var(--bw-space-7) var(--bw-pad);background:var(--bw-surface-card);border-top:1px solid var(--bw-border);box-shadow:var(--bw-shadow-bar)}
+/* The buttons keep their size and wrap onto their own row when they do not fit. The
+   hint takes the rest of its row, or a whole row of its own on a phone, and wraps onto
+   more lines rather than being cut short, so a long status such as the name of the tab
+   with unsaved changes is always readable in full. A hint stops growing at four lines and scrolls inside itself, and
+   the bar never takes more than half the window, so on a short or zoomed screen the form
+   above it is never covered whole. */
+.bw-savebar>*{flex:none}
+.bw-savebar__hint{flex:1 1 12rem;min-width:0;margin:0 auto 0 0;font-size:var(--bw-size-body);color:var(--bw-text-muted);display:block;overflow-wrap:anywhere;max-height:6em;overflow-y:auto}
+/* The hint can scroll when it is long, and Safari does not let the keyboard reach a
+   scrolling box on its own, so each hint is a tab stop (tabindex="0" in the markup). */
+.bw-savebar__hint:focus-visible{outline:var(--bw-focus-width) solid var(--bw-focus-color);outline-offset:2px;border-radius:var(--bw-radius-sm)}
+.bw-savebar__hint>.bw-icon{vertical-align:middle;margin-right:var(--bw-space-4)}
+@media (max-width:600px){.bw-savebar__hint{flex-basis:100%}}
 
 /* A fixed bar is out of the flow, so the page has to keep its own room for it —
    otherwise the last card on a long screen sits underneath the bar and cannot
-   be scrolled clear of it. Only pages that actually carry a bar pay for it. */
-.bw-page:has(.bw-savebar){padding-bottom:var(--bw-savebar-h)}
+   be scrolled clear of it. Only pages that actually carry a bar pay for it.
+
+   The room has to be the bar's real height, and that changes with the window, the
+   admin menu, the number of buttons and how many lines the hint takes. The bar's
+   own script (SaveBar.jsx, the page editor) measures it and sets --bw-savebar-live
+   on the page, and the page keeps exactly that. A bar drawn without a script cannot
+   report its height, so it falls back to a guess that errs on the tall side: one row
+   on a wide window, two once the window (less WordPress's menu) is narrow enough for
+   the buttons to wrap, and three, with a longer hint, on a phone. */
+.bw-page:has(.bw-savebar){padding-bottom:var(--bw-savebar-live,var(--bw-savebar-h))}
+@media (max-width:1100px){.bw-page:has(.bw-savebar){padding-bottom:var(--bw-savebar-live,calc(var(--bw-savebar-h) + var(--bw-control-h) + var(--bw-space-7)))}}
+@media (max-width:600px){.bw-page:has(.bw-savebar){padding-bottom:var(--bw-savebar-live,calc(var(--bw-savebar-h) + 2 * (var(--bw-control-h) + var(--bw-space-7)) + 3em))}}
 
 /* Inside wp-admin the window is not the content column: the admin menu owns the
    left of it, at 160px, 36px once folded, and nothing at all on a phone where
@@ -729,7 +756,7 @@ body.wp-admin.folded .bw-savebar{left:36px}
 .bw-fncard{background:var(--bw-surface-card);border:1px solid var(--bw-border);border-radius:10px;overflow:hidden;box-shadow:var(--bw-shadow-card)}
 .bw-fncard__row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--bw-space-9);align-items:start;padding:18px var(--bw-panel-pad)}
 .bw-fncard__name{display:block;font-size:var(--bw-size-body);font-weight:var(--bw-weight-semibold);color:var(--bw-text-heading)}
-.bw-fncard__desc{margin:var(--bw-space-2) 0 0;font-size:var(--bw-size-sm);color:var(--bw-text-muted)}
+.bw-fncard__desc{margin:var(--bw-space-2) 0 0;font-size:var(--bw-size-body);color:var(--bw-text-muted)}
 .bw-fncard__panel{padding:0 var(--bw-panel-pad) var(--bw-space-8)}
 .bw-fncard__panel>.bw-card--sunken{border-left:2px solid var(--bw-brand)}
 .bw-fncard__panel .bw-card__eyebrow{margin-bottom:var(--bw-space-7)}
@@ -788,10 +815,10 @@ body.wp-admin.folded .bw-savebar{left:36px}
 .bw-progress__bar{height:100%;background:var(--bw-brand);border-radius:var(--bw-radius-pill);transition:width var(--bw-dur-slow) var(--bw-ease)}
 .bw-progress--sm .bw-progress__track{height:4px}
 
-.bw-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--bw-space-5);padding:var(--bw-space-11) var(--bw-space-9);border:1px dashed var(--bw-border-strong);border-radius:var(--bw-radius-lg);background:var(--bw-surface-sunken);color:var(--bw-text-muted)}
+.bw-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--bw-space-5);padding:var(--bw-space-11) var(--bw-space-9);border:1px solid var(--bw-border);border-radius:var(--bw-radius-lg);background:var(--bw-surface-sunken);color:var(--bw-text-muted)}
 .bw-empty__icon{color:var(--bw-text-faint)}
-.bw-empty__title{font-family:var(--bw-font-display);font-size:var(--bw-size-h3);font-weight:var(--bw-weight-semibold);color:var(--bw-text-heading);margin:0}
-.bw-empty__text{margin:0;font-size:var(--bw-size-body);max-width:44ch}
+.bw-empty__title{font-family:var(--bw-font-display);font-size:var(--bw-size-h2);font-weight:var(--bw-weight-semibold);color:var(--bw-text-heading);margin:0}
+.bw-empty__text{margin:0;font-size:var(--bw-size-body);max-width:48ch}
 .bw-empty__actions{display:flex;gap:var(--bw-space-5);margin-top:var(--bw-space-3)}
 
 /* --- Components — feedback, extended ----------------------------------------- */
@@ -825,7 +852,7 @@ body.wp-admin.folded .bw-savebar{left:36px}
 /* --- Components — data display ----------------------------------------------- */
 /* Tables and figures */
 .bw-table{width:100%;border-collapse:collapse;font-size:var(--bw-size-body)}
-.bw-table thead th{text-align:left;font-size:var(--bw-size-xs);letter-spacing:var(--bw-track-label);text-transform:uppercase;color:var(--bw-text-muted);font-weight:var(--bw-weight-semibold);padding:var(--bw-space-5) var(--bw-space-7);border-bottom:1px solid var(--bw-border);background:var(--bw-surface-sunken);white-space:nowrap}
+.bw-table thead th{text-align:left;font-size:var(--bw-size-sm);color:var(--bw-text-muted);font-weight:var(--bw-weight-medium);padding:var(--bw-space-6) var(--bw-space-7);border-bottom:1px solid var(--bw-border);background:var(--bw-surface-sunken);white-space:nowrap}
 .bw-table tbody td{padding:14px var(--bw-space-7);border-bottom:1px solid var(--bw-border);vertical-align:middle;color:var(--bw-text-body)}
 .bw-table tbody tr:last-child td{border-bottom:0}
 .bw-table tbody tr:hover td{background:var(--bw-surface-sunken)}
@@ -857,7 +884,7 @@ body.wp-admin.folded .bw-savebar{left:36px}
    belong to. A group's subtotal and the table's total are figures the caller
    works out: the table never sums anything itself. */
 .bw-table__group>td{background:var(--bw-surface-sunken);padding:var(--bw-space-4) var(--bw-space-7)}
-.bw-table__group-title{font-size:var(--bw-size-xs);letter-spacing:var(--bw-track-label);text-transform:uppercase;font-weight:var(--bw-weight-semibold);color:var(--bw-brand)}
+.bw-table__group-title{font-size:var(--bw-size-sm);font-weight:var(--bw-weight-semibold);color:var(--bw-brand)}
 .bw-table__group-total{float:right;font-variant-numeric:tabular-nums;color:var(--bw-text-muted);font-weight:var(--bw-weight-regular);text-transform:none;letter-spacing:normal}
 .bw-table__total>td{border-top:1px solid var(--bw-border);padding:var(--bw-space-7)}
 .bw-table__total-label{font-family:var(--bw-font-display);font-weight:var(--bw-weight-semibold);color:var(--bw-text-heading)}
@@ -875,7 +902,7 @@ body.wp-admin.folded .bw-savebar{left:36px}
 .bw-tablefoot{display:flex;justify-content:space-between;align-items:center;gap:var(--bw-space-7);padding:var(--bw-space-6) var(--bw-space-7);border-top:1px solid var(--bw-border);font-size:var(--bw-size-sm);color:var(--bw-text-muted)}
 
 .bw-stat{display:flex;flex-direction:column;gap:var(--bw-space-3);padding:var(--bw-space-8);background:var(--bw-surface-card);border:1px solid var(--bw-border);border-radius:var(--bw-radius-lg);box-shadow:var(--bw-shadow-card)}
-.bw-stat__label{font-size:var(--bw-size-xs);letter-spacing:var(--bw-track-label);text-transform:uppercase;color:var(--bw-text-muted);font-weight:var(--bw-weight-semibold);display:flex;align-items:center;gap:var(--bw-space-3)}
+.bw-stat__label{font-size:var(--bw-size-body);color:var(--bw-text-muted);font-weight:var(--bw-weight-medium);display:flex;align-items:center;gap:var(--bw-space-3)}
 .bw-stat__value{font-family:var(--bw-font-display);font-size:var(--bw-size-h1);font-weight:var(--bw-weight-semibold);line-height:1;color:var(--bw-text-heading);margin:0;font-variant-numeric:tabular-nums}
 .bw-stat__row{display:flex;align-items:baseline;gap:var(--bw-space-5);flex-wrap:wrap}
 .bw-stat__delta{font-size:var(--bw-size-sm);font-weight:var(--bw-weight-medium)}
