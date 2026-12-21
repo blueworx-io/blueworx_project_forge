@@ -57,6 +57,8 @@ function seatAtStage( item: Seated ): Seat | null {
   // for the standup and the panel. My tasks leaves it out altogether (#517).
   if ( 'in-review' === stage && CLIENT_REVIEWER === item.reviewer_id ) return 'primary';
   if ( 'in-review' === stage ) return 'reviewer';
+  // #736. Design Review is the reviewer's to sign off, as In Review is.
+  if ( 'design-review' === stage ) return CLIENT_REVIEWER === item.reviewer_id ? 'primary' : 'reviewer';
   if ( 'completed' === stage ) return 'deliverer';
   // #409. At Design it is the Designer's, when there is one.
   if ( 'design-process' === stage && item.designer_id ) return 'designer';

@@ -68,10 +68,10 @@ function ofWork(entries) {
  * this spec about hours instead of about availability.
  */
 async function start(api, item) {
-  // #511. Out of Up Next into Design, then on into development.
+  // #511. Out of Up Next into Design, then (#736) Design Review, then on into development.
   let current = item;
 
-  for (const to of (current.designer_id ? ['design-process', 'in-development'] : ['in-development'])) {
+  for (const to of (current.designer_id ? ['design-process', 'design-review', 'in-development'] : ['in-development'])) {
     const ready = await Forge.satisfy(api, current, to);
 
     const moved = await api.post(`/work-items/${ready.id}/transition`, {

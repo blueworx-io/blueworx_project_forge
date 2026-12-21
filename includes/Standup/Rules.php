@@ -656,7 +656,7 @@ final class Rules {
 	 *
 	 * @var array<int, string>
 	 */
-	private const IN_DELIVERY = array( 'up-next', 'design-process', 'in-development', 'in-review', 'completed' );
+	private const IN_DELIVERY = array( 'up-next', 'design-process', 'design-review', 'in-development', 'in-review', 'completed' );
 
 	/**
 	 * Stages before Up Next, where work is still waiting to be triaged (#688).

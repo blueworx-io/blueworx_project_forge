@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.241.0] - 2026-12-21
+
+### Added
+
+- A Design Review stage between Design Process and In Development. A task with a designer now goes Design Process, then Design Review, then into development: the designer's checks are done on leaving Design Process, and the reviewer signs off the design in Design Review before the build starts. A task with no designer skips Design Review, the same way it skips Design Process, and cannot be sent back to it. Design Review shows on the Work Board, in reports and on the rules page (#736).
+
+### Changed
+
+- The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review. Who and hours already lists Designer first (#663), so that part needed no change (#736).
+
 ## [2.240.2] - 2026-12-08
 
 ### Fixed

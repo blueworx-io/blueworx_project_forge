@@ -64,6 +64,8 @@ final class Allocations {
 		'up-next',
 		// #511. Design comes after Up Next, so it is booked work too.
 		'design-process',
+		// #736. Reviewing the design is still booked work.
+		'design-review',
 		'in-development',
 		'in-review',
 	);

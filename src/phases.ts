@@ -20,6 +20,7 @@ const PHASE_OF: Record< string, Phase > = {
   'bug-tracking': 'gate',
   'documentation-period': 'gate',
   'design-process': 'pipeline',
+  'design-review': 'pipeline',
   blocked: 'exception',
   'up-next': 'pipeline',
   'in-development': 'pipeline',

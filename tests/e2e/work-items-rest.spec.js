@@ -154,15 +154,15 @@ async function advance(request, nonce, item, to) {
   return move(request, nonce, ready, to);
 }
 
-test('the stages are eleven, fixed, and readable without signing in', async ({ request }) => {
+test('the stages are twelve, fixed, and readable without signing in', async ({ request }) => {
   const response = await request.get('/wp-json/blueworx-forge/v1/stages');
 
   expect(response.status()).toBe(200);
   const body = await response.json();
 
-  expect(body.stages).toHaveLength(11);
+  expect(body.stages).toHaveLength(12);
   expect(body.stages[0].id).toBe('future-idea');
-  expect(body.columns).toHaveLength(9);
+  expect(body.columns).toHaveLength(10);
   expect(body.columns).not.toContain('blocked');
 });
 
@@ -590,8 +590,8 @@ test('an item walks the whole path to Released', async ({ browser, baseURL }) =>
   // One move per stage, plus the creation. Counted by action rather than by the
   // length of the history, which since #99 also holds an entry for every field
   // filled in on the way.
-  // #548. A task with no designer steps past Design, so that stage is no move.
-  expect(shown.history.filter((event) => 'moved' === event.action)).toHaveLength(path.filter((stage) => 'design-process' !== stage).length);
+  // #548. A task with no designer steps past Design, so that stage is no move; nor is Design Review (#736).
+  expect(shown.history.filter((event) => 'moved' === event.action)).toHaveLength(path.filter((stage) => 'design-process' !== stage && 'design-review' !== stage).length);
   expect(shown.history.filter((event) => 'created' === event.action)).toHaveLength(1);
 
   await crew.close();

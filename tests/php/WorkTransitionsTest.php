@@ -33,7 +33,8 @@ final class WorkTransitionsTest extends TestCase {
 			'bug tracking to docs'      => array( 'bug-tracking', 'documentation-period', 'bug' ),
 			'docs to up next'           => array( 'documentation-period', 'up-next', 'feature' ),
 			'up next to design'         => array( 'up-next', 'design-process', 'feature' ),
-			'design to development'     => array( 'design-process', 'in-development', 'feature' ),
+			'design to design review'  => array( 'design-process', 'design-review', 'feature' ),
+			'review to development'     => array( 'design-review', 'in-development', 'feature' ),
 			'development to review'     => array( 'in-development', 'in-review', 'feature' ),
 			'review to completed'       => array( 'in-review', 'completed', 'feature' ),
 			'completed to released'     => array( 'completed', 'released', 'feature' ),
@@ -117,6 +118,24 @@ final class WorkTransitionsTest extends TestCase {
 	public function test_triage_offers_one_next_stage_per_work_type(): void {
 		$this->assertSame( array( 'bug-tracking' ), Transitions::next_from( 'triage', 'bug' ) );
 		$this->assertSame( array( 'documentation-period' ), Transitions::next_from( 'triage', 'feature' ) );
+	}
+
+	/**
+	 * #736. A designed item goes Design, then Design Review, then the build:
+	 * Design cannot skip the review, and the review is gated by its own gate.
+	 */
+	public function test_design_review_sits_between_design_and_development(): void {
+		$this->assertSame( array( 'design-review' ), Transitions::next_from( 'design-process', 'feature' ) );
+		$this->assertSame( array( 'in-development' ), Transitions::next_from( 'design-review', 'feature' ) );
+		$this->assertFalse( Transitions::allowed( 'design-process', 'in-development', 'feature', true ) );
+
+		// A designer cleared while the work sits in Design lets it go straight on.
+		$this->assertSame( array( 'in-development' ), Transitions::next_from( 'design-process', 'feature', false ) );
+		$this->assertSame( 'G-DESIGN-REVIEW', Transitions::gate_for( 'design-process', 'in-development' ) );
+		$this->assertFalse( Transitions::allowed( 'up-next', 'design-review', 'feature', true ) );
+		$this->assertFalse( Transitions::allowed( 'up-next', 'design-review', 'feature', false ) );
+		$this->assertSame( 'G-DESIGN', Transitions::gate_for( 'design-process', 'design-review' ) );
+		$this->assertSame( 'G-DESIGN-REVIEW', Transitions::gate_for( 'design-review', 'in-development' ) );
 	}
 
 	/**

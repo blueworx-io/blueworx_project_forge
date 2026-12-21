@@ -322,23 +322,35 @@ export async function walkTo(api, item, stages, { seats = {}, as = {} } = {}) {
   for (const stage of stages) {
     // #548. With nobody designing, Design is not a stop: a path that names
     // it walks straight past, the way the product does.
-    if ('design-process' === stage && !(seats.designer_id ?? current.designer_id)) {
+    if (('design-process' === stage || 'design-review' === stage) && !(seats.designer_id ?? current.designer_id)) {
       continue;
     }
 
-    current = await satisfy(api, current, stage, seats);
+    // #736. A designed item is reviewed before the build, so a path that goes
+    // from Design to the build passes through Design Review on the way.
+    if ('in-development' === stage && 'design-process' === current.stage) {
+      current = await step(api, current, 'design-review', seats, as);
+    }
 
-    const caller = as[stage] ?? api;
-    const moved = await caller.post(`/work-items/${current.id}/transition`, {
-      to: stage,
-      record_version: current.record_version,
-    });
-
-    expect(moved.status(), `moving to ${stage}: ${await moved.text()}`).toBe(200);
-    current = (await moved.json()).item;
+    current = await step(api, current, stage, seats, as);
   }
 
   return current;
+}
+
+/** One move: satisfies the gate, then makes the transition as whoever may. */
+async function step(api, current, stage, seats, as) {
+  current = await satisfy(api, current, stage, seats);
+
+  const caller = as[stage] ?? api;
+  const moved = await caller.post(`/work-items/${current.id}/transition`, {
+    to: stage,
+    record_version: current.record_version,
+  });
+
+  expect(moved.status(), `moving to ${stage}: ${await moved.text()}`).toBe(200);
+
+  return (await moved.json()).item;
 }
 
 /**

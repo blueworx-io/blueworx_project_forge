@@ -125,7 +125,7 @@ final class Guides {
 				'tab'   => 'forge-work',
 				'where' => __( 'Forge > Work Board, Timeline and Calendar', 'blueworx-forge' ),
 				'steps' => array(
-					__( 'Work Board shows every piece of work in its stage: Future idea, Triage, Bug tracking, Documentation period, Design process, Blocked, Up next, In development, In review, Completed and Released.', 'blueworx-forge' ),
+					__( 'Work Board shows every piece of work in its stage: Future idea, Triage, Bug tracking, Documentation period, Design process, Design review, Blocked, Up next, In development, In review, Completed and Released.', 'blueworx-forge' ),
 					__( 'Timeline shows when work is planned. Calendar marks the dates that matter: Starts, Due, Review and Release.', 'blueworx-forge' ),
 					__( 'In the workspace, Your work has three views: Kanban, Schedule and Key dates.', 'blueworx-forge' ),
 				),

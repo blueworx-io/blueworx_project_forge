@@ -106,11 +106,12 @@ final class WorkReturnsTest extends TestCase {
 
 		$this->assertTrue( Returns::allowed( $item, 'future-idea' ) );
 		$this->assertTrue( Returns::allowed( $item, 'design-process' ) );
+		$this->assertTrue( Returns::allowed( $item, 'design-review' ) );
 		$this->assertTrue( Returns::allowed( $item, 'in-development' ) );
 		$this->assertFalse( Returns::allowed( $item, 'completed' ) );
 		$this->assertFalse( Returns::allowed( $item, 'bug-tracking' ) );
 		$this->assertSame(
-			array( 'future-idea', 'triage', 'documentation-period', 'up-next', 'design-process', 'in-development' ),
+			array( 'future-idea', 'triage', 'documentation-period', 'up-next', 'design-process', 'design-review', 'in-development' ),
 			Returns::targets( $item )
 		);
 	}
@@ -124,6 +125,8 @@ final class WorkReturnsTest extends TestCase {
 		$item = $this->item( 'in-development' );
 
 		$this->assertFalse( Returns::allowed( $item, 'design-process' ) );
+		// #736. Nor is Design Review.
+		$this->assertFalse( Returns::allowed( $item, 'design-review' ) );
 		$this->assertSame(
 			array( 'future-idea', 'triage', 'documentation-period', 'up-next' ),
 			Returns::targets( $item )

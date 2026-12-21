@@ -34,7 +34,8 @@ it is Completed.
 | 5 | Technical Audit | Linear | Confirm feasibility, approach and technical risk. |
 | 6 | Blocked | Exception | Pause active work without hiding responsibility. Enterable from any active stage; stores and restores the prior stage (WF-1). |
 | 7 | Up Next (Assign Hours) | Linear | Commit ready work to the delivery queue. |
-| 8 | Design Process | Linear | Define the required user experience and states. Follows Up Next since #511, so work is planned and booked first. |
+| 8 | Design Process | Linear | Define the required user experience and states. Follows Up Next since #511, so work is planned and booked first. Only for work with a designer. |
+| 8a | Design Review | Linear | Review and sign off the design before the build starts (#736). Follows Design Process; only for work with a designer. |
 | 9 | In Development | Linear | Complete the defined work. |
 | 10 | In Review | Linear | Independently confirm the work is acceptable. |
 | 11 | Completed | Linear | Mark approved work ready for delivery. |
@@ -73,14 +74,16 @@ Every row commits atomically with its gate records and a changelog entry.
 | Documentation Period | Technical Audit | Staff | Documentation Approver | G-DOCUMENTATION |
 | Technical Audit | Up Next | Staff | Technical Approver | G-TECHNICAL-AUDIT |
 | Up Next | Design Process | Staff | — | G-UP-NEXT |
-| Design Process | In Development | Staff | Design Approver | G-DESIGN |
+| Design Process | Design Review | Staff | — | G-DESIGN |
+| Design Review | In Development | Staff | Design Approver | G-DESIGN-REVIEW |
 | In Development | In Review | Primary User | — | G-IN-DEVELOPMENT |
 | In Review | Completed | Reviewer or authorised substitute (AUTH-3, AUTH-4) | — | G-IN-REVIEW |
 | Completed | Released | Deliverer or authorised substitute | — | G-COMPLETED |
 | Released | — | — | — | G-RELEASED recorded on entry |
 
-Design Process may be exited with an approved Not Applicable decision for
-non-UI work, recorded as a structured requirement rather than a skipped stage.
+Design Process and Design Review may be exited with an approved Not Applicable
+decision for non-UI work, recorded as a structured requirement rather than a
+skipped stage. Work with no designer skips both stages (#548, #736).
 
 ### Returns, exceptions and terminal moves
 
@@ -179,15 +182,21 @@ range) went on 2026-09-19, and the Risks check (7) on 2026-10-12 (#495).
 |---|---|---|---|---|
 | 8 | Technical approval | Approval record | No | REV |
 
-### G-DESIGN — Design Process → In Development
+### G-DESIGN — Design Process → Design Review
 
 | # | Requirement | Type | Evidence | Who |
 |---|---|---|---|---|
 | 1 | Design link | URL field on the task | No | ANY |
 | 2 | Responsive states | Checklist record | No | ANY |
 | 3 | Empty, loading, error and permission-denied states | Checklist record | No | ANY |
-| 5 | Design approval | Approval record | No | REV |
 | — | **Or** an approved Not Applicable decision for non-UI work | Approval record with reason | No | REV |
+
+### G-DESIGN-REVIEW — Design Review → In Development
+
+| # | Requirement | Type | Evidence | Who |
+|---|---|---|---|---|
+| 1 | Design approval (was G-DESIGN-5) | Approval record | No | REV |
+| 2 | Support-hours check (was G-DESIGN-9) | System check | No | System |
 
 ### G-UP-NEXT — Up Next → Design Process
 
