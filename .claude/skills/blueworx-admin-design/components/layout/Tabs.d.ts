@@ -1,5 +1,5 @@
 /**
- * Uppercase underline tabs — the top-level switch between views of one screen.
+ * Underline tabs, sentence case — the top-level switch between views of one screen.
  */
 export interface TabItem { id: string; label: string; count?: number }
 export interface TabsProps {

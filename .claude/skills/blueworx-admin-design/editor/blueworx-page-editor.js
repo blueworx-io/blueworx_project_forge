@@ -465,8 +465,23 @@
   }
 
   function SaveBar(props) {
-    const h = wp().element.createElement;
+    const el = wp().element;
+    const h = el.createElement;
     const record = props.record;
+    // The page keeps room for this fixed bar, so it has to be told the bar's real
+    // height whenever it changes (window width, a longer hint wrapping): the room
+    // is --bw-savebar-live, read by .bw-page in the stylesheet.
+    const barRef = el.useRef(null);
+    el.useEffect(function () {
+      const bar = barRef.current;
+      const root = document.documentElement;
+      if (!bar || typeof ResizeObserver === 'undefined') { return undefined; }
+      const sync = function () { root.style.setProperty('--bw-savebar-live', bar.offsetHeight + 'px'); };
+      const watcher = new ResizeObserver(sync);
+      watcher.observe(bar);
+      sync();
+      return function () { watcher.disconnect(); root.style.removeProperty('--bw-savebar-live'); };
+    }, []);
     const clean = !record.dirty;
     const hint = clean
       ? 'Everything is saved.'
@@ -474,8 +489,8 @@
         ? 'Unsaved changes in ' + props.dirtyIn[0] + '.'
         : 'Unsaved changes.';
 
-    return h('div', { className: 'bw-savebar' },
-      h('p', { className: 'bw-savebar__hint' },
+    return h('div', { className: 'bw-savebar', ref: barRef },
+      h('p', { className: 'bw-savebar__hint', tabIndex: 0 },
         h('i', { className: 'bw-icon', 'data-lucide': clean ? 'circle-check' : 'circle-alert' }), hint),
       h('button', { type: 'button', className: 'bw-btn bw-btn--ghost', disabled: clean || record.saving, onClick: record.discard }, 'Discard changes'),
       h('button', { type: 'button', className: 'bw-btn bw-btn--primary', disabled: clean || record.saving, onClick: record.save }, record.saving ? 'Saving…' : 'Save changes'));

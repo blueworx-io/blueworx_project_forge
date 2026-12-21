@@ -1,5 +1,5 @@
 /**
- * Single-line text control, 34px tall, 14px text.
+ * Single-line text control, 40px tall, 14px text.
  */
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   /** Lucide icon name shown inside the left edge (search, links, keys). */

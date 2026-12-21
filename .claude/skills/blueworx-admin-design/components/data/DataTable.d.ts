@@ -1,5 +1,5 @@
 /**
- * The BlueWorx replacement for WP_List_Table: uppercase headers, hover rows, actions revealed on hover.
+ * The BlueWorx replacement for WP_List_Table: sentence-case headers, hover rows, actions revealed on hover.
  */
 export interface DataTableColumn { key: string; label: React.ReactNode; align?: 'left' | 'right'; width?: number | string }
 export interface DataTableRow { id: string | number; [key: string]: any }

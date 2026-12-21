@@ -45,7 +45,7 @@ UI to read: plain, direct, and honest about limits.
 - **Person.** Address the site owner as **you**. Never "we". Never "the user".
   → "You have unsaved changes." · "Nothing is charged while test mode is on."
 - **Case.** Sentence case everywhere — buttons, titles, table headers, menu items.
-  The *only* uppercase is the 11px label/eyebrow style. Never title-case a button.
+  The only uppercase is the 11px eyebrow and group-label style. Never title-case a button.
 - **Length.** A label is 1–3 words. Help text is one sentence. A notice is one sentence
   plus, if needed, one about what to do next.
 - **Say what it does, not what it is.** "Members can sign in as soon as you connect a
@@ -69,41 +69,46 @@ Vibe: a well-run workshop. Confident, quiet, faintly dry. The screen never celeb
 ## Visual foundations
 
 **Colour.** One accent: BlueWorx indigo `#4F46E5` (`--bw-brand`), deepening to `#4338CA` on
-hover, with `#EEEDFC` as its wash. Text is ink `#0A0C29` over muted `#5B5D74`. Surfaces are
-white panels on a `#F7F8FC` canvas with `#ECEDF3` hairlines. Status colours are **WordPress
+hover, with `#EEEDFC` as its wash. Text is ink `#0A0C29` over muted `#4B5563`. Surfaces are
+white panels on a `#F9FAFB` canvas with `#E5E7EB` hairlines. The greys are neutral, the same
+family Spectra, SureForms and SureRank use, so a BlueWorx screen sits next to theirs without
+a tint clashing. The accent and the ink stay BlueWorx's own. Status colours are **WordPress
 core's own** notice hues — a plugin that invents its own red reads as a foreign object inside
 wp-admin. `--wp-admin-*` holds the host chrome values (`#1D2327` menu, `#F0F0F1` body,
 `#2271B1` WP blue); use them only when recreating or abutting wp-admin itself, never as brand
 colour. Two background colours per screen, maximum: canvas and paper.
 
-**Type.** Sora for anything titular or numeric — page titles (28/1.15/600), panel titles
-(16/600), figures (tabular numerals). Inter for everything else — 13px body (the WordPress
-admin body size, so a plugin screen never looks oversized next to a core screen), 14px inside
-inputs, 12px help text, 11px uppercase labels at `.08em` and eyebrows at `.14em`. Monospace
-(`ui-monospace` stack, never a webfont) for keys, shortcodes and IDs.
+**Type.** Sora for anything titular or numeric — page titles (24/1.25/600), panel titles
+(18/600), figures (tabular numerals). Inter for everything else — 14px body, field labels
+(14/500, sentence case), inputs and buttons (14/600), 12px for table headers, badges and small
+print, and 11px uppercase eyebrows at `.14em`. Spectra and SureForms set the same sizes in
+Figtree; we keep Sora and Inter because they are the BlueWorx brand fonts, and load nothing
+of theirs. Monospace (`ui-monospace` stack, never a webfont) for keys, shortcodes and IDs.
 
 **Spacing and layout.** 2px-based scale. 24px is the page gutter, the panel padding, and the
 distance the header indents — keep them equal so everything lines up down the left edge. 20px
-between stacked panels, 18px between fields, 34px control height. Text columns cap at 60ch.
+between stacked panels, 18px between fields, 40px control height (32px small, 48px large). Text columns cap at 60ch.
 Screens are **full-bleed**: a BlueWorx plugin screen fills `#wpcontent` edge to edge, drops
 WordPress's `.wrap` margin and hides `#wpfooter`; the header, the panels and the save bar all
-share the same gutter. Settings screens with more than four sections get a 220px left pill
-nav; below that, stack the panels.
+share the same gutter. Settings screens with more than four sections get a 240px left nav,
+its active row on the brand wash; below that, stack the panels.
+Tabs sit under the page header as a 56px sub header: 14/500 sentence case, the active one in
+ink with a 2px brand underline.
 
 **Backgrounds.** Flat. No images, no gradients, no textures, no patterns, no full-bleed
 photography. The only non-flat surface in the system is the 8px progress track.
 
-**Cards.** White, 1px `#ECEDF3` border, 12px radius, `0 1px 2px rgb(10 12 41 / .05)` shadow.
+**Cards.** White, 1px `#E5E7EB` border, 12px radius, `0 1px 2px rgb(0 0 0 / .05)` shadow.
 Header row with an optional uppercase eyebrow above a Sora title, hairline under the header,
 24px body, optional footer bar on the sunken grey. `flush` removes body padding so a table
 meets the card edges. Nested/secondary panels use the sunken variant, not a second shadow.
 
-**Corners.** 4/6/8px on controls (8px is the default, and section-nav items use it too),
+**Corners.** 4/6/8px on controls (6px is the default, and section-nav items use it too),
 12px on panels and modals, pill for badges, chips and the progress track. Nothing is fully
 square except table cells.
 
-**Shadows.** Borders separate; shadow only means "floating". Four steps: card, raised
-(dropdowns), overlay (modals), and the sticky bar's upward `0 -8px 20px -14px rgb(0 0 0/.35)`.
+**Shadows.** Borders separate; shadow only means "floating". Four steps: card (also on
+inputs and secondary buttons, as Spectra does), raised (dropdowns), overlay (modals), and the sticky bar's upward `0 -8px 20px -14px rgb(0 0 0/.35)`.
 Never a heavy border and a heavy shadow on the same element. No inner shadows anywhere.
 
 **Transparency and blur.** Almost none. The modal scrim is `rgb(10 12 41 / .45)`; nothing
@@ -115,8 +120,7 @@ animates on page load — an admin screen appears, it does not arrive. Row actio
 hover (opacity only).
 
 **Hover / press / focus / disabled.** Hover on a solid button deepens the fill
-(`#4F46E5` → `#4338CA`); hover on an outline control tints to `#F5F6FB` and darkens the
-border; hover on a ghost control gains the tint and full-strength ink. Press reuses the hover
+(`#4F46E5` → `#4338CA`); hover on an outline control tints to `#F3F4F6`; hover on a ghost control gains the tint and full-strength ink. Press reuses the hover
 fill — nothing shrinks, nothing lifts. Focus is always a 2px `#4F46E5` outline at 1px offset
 (2px on switches and pills); the outline is never removed. Disabled is 50% opacity plus
 `cursor: not-allowed`, never a colour change.
@@ -124,6 +128,28 @@ fill — nothing shrinks, nothing lifts. Focus is always a 2px `#4F46E5` outline
 **Imagery.** There is none, by design. Where a real product screenshot or a client logo is
 needed, it is the client's own asset dropped into a MediaField. The system ships one image:
 the BlueWorx logo.
+
+
+**The Spectra and SureForms look.** Spectra Blocks, SureForms, SureRank and SureCart share one
+admin look, and this system is matched to it so a BlueWorx screen reads as part of the same
+set. What was taken, all re-drawn in our own CSS with nothing of theirs loaded:
+
+| Part | Spectra / SureForms | Here |
+|---|---|---|
+| Greys | Neutral Tailwind greys (`#F9FAFB`, `#E5E7EB`, `#D1D5DB`, `#4B5563`) | Same values |
+| Sub header | White bar, 14/500 tabs, active tab underlined in the accent | `.bw-tabs` / `.bw-tab`, 56px |
+| Side menu | 240px column, rows 6px radius, active row on a pale accent | `.bw-secnav` |
+| Cards | White, 12px radius, hairline, `shadow-sm` | `.bw-card` |
+| Controls | 40px tall, 6px radius, 14px text, `shadow-sm` | `.bw-btn`, `.bw-input`, `.bw-select` |
+| Toggle | 44 × 24 pill, white thumb, accent when on | `.bw-switch` |
+| Badges | 12/500 pill, sentence case, hairline | `.bw-badge` |
+| Tables | 12/500 muted header on pale grey, hover row | `.bw-table` |
+| Empty state | Solid hairline panel, 20px title, one button | `.bw-empty` |
+
+Where we differ, on purpose: the accent (BlueWorx indigo, not their purple or orange), the
+type (Sora and Inter, not Figtree), help text (`#6B7280`, which passes contrast; theirs is
+`#9CA3AF`, which does not), disabled controls (50% opacity, not a grey fill), and the status
+colours (WordPress's own). Measurements are in `docs/research/admin-look-spectra-sureforms.md`.
 
 ---
 

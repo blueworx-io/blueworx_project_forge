@@ -5,7 +5,7 @@ Renders one Lucide icon. Every BlueWorx admin screen takes its icons from Lucide
 <Icon name="circle-check" size={16} color="var(--bw-success-deep)" label="Connected" />
 ```
 
-`name` is the Lucide name in kebab-case (the `lucide-react` component `<CircleCheck />` is `"circle-check"` here). Sizes: 14 in small controls, 16 inline with 13px text, 18 in buttons and menu rows, 20–28 in empty states. `strokeWidth` defaults to 2, matching `lucide-react`.
+`name` is the Lucide name in kebab-case (the `lucide-react` component `<CircleCheck />` is `"circle-check"` here). Sizes: 14 in small controls, 16 inline with 14px text, 18 in buttons and menu rows, 20–28 in empty states. `strokeWidth` defaults to 2, matching `lucide-react`.
 
 Common admin picks: `settings`, `users`, `plug`, `shopping-cart`, `chart-column`, `refresh-cw`, `trash-2`, `pencil`, `ellipsis`, `arrow-right`, `chevron-down`, `circle-check`, `triangle-alert`, `info`, `search`, `funnel`, `mail`, `lock`, `eye`, `calendar`, `external-link`, `x`.
 

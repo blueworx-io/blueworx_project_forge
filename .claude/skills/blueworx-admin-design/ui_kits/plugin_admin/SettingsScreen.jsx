@@ -95,7 +95,7 @@ export function SettingsScreen() {
                   <Field label="Provider" htmlFor="pv"><Select id="pv" options={['Stripe', 'PayPal', 'Bank transfer']} onChange={touch} /></Field>
                   <Field label="Currency" htmlFor="cu"><Select id="cu" options={['GBP £', 'EUR €', 'USD $']} onChange={touch} /></Field>
                   <Field label="Publishable key" htmlFor="pk"><Input id="pk" mono defaultValue="pk_test_51Nx…" onChange={touch} /></Field>
-                  <Field label="Secret key" htmlFor="sk" help="Stored encrypted in the options table."><Input id="sk" mono type="password" defaultValue="sk_test_51Nx" onChange={touch} /></Field>
+                  <Field label="Secret key" htmlFor="sk" help="Only the last 4 characters are ever shown again. On live sites, set it in wp-config.php instead."><Input id="sk" mono type="password" defaultValue="sk_test_51Nx" onChange={touch} /></Field>
                 </div>
                 <div style={{ marginTop: 18, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                   <Switch label="Test mode" help="Nothing is charged." defaultChecked onChange={touch} />

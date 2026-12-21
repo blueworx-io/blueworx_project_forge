@@ -26,6 +26,6 @@ if ( file_exists( $blueworx_admin_design ) ) {
 	require_once $blueworx_admin_design;
 }
 
-\Blueworx\PageEditor\Registry::add( '1.0.0', __DIR__ . '/v1', __FILE__ );
+\Blueworx\PageEditor\Registry::add( '1.1.1', __DIR__ . '/v1', __FILE__ );
 
 add_action( 'plugins_loaded', [ '\Blueworx\PageEditor\Registry', 'load' ], 0 );

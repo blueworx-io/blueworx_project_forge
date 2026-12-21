@@ -7,4 +7,4 @@ A value the user picked or a piece of read-only reference data (roles with acces
 </div>
 ```
 
-Wrap groups in `.bw-chips` for consistent wrapping and gaps. Sentence case, not uppercase — that is what Badge is for.
+Wrap groups in `.bw-chips` for consistent wrapping and gaps. Sentence case, and an outline pill you can remove — Badge is the read-only status.
