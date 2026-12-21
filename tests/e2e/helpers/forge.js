@@ -194,6 +194,8 @@ export async function satisfy(api, item, to, seats = {}) {
         requirement: requirement.id,
         value: 'pick' === requirement.control ? first : 'Done.',
         evidence: '',
+        // #736. A design approval says which version of the task it is for.
+        record_version: detail.item.record_version,
       });
       continue;
     }

@@ -700,6 +700,9 @@ final class Rules {
 					'planned_due'    => (string) ( $item['planned_due'] ?? '' ),
 					'client_id'      => (string) ( $item['client_id'] ?? '' ),
 					'client_site_id' => (string) ( $item['client_site_id'] ?? '' ),
+					// #736. The version the card was worked out from, so a design approval
+					// made from it can be refused once the task has moved on.
+					'record_version' => (int) ( $item['record_version'] ?? 0 ),
 					// #420. Who holds each seat, so the screen can say whose turn
 					// it is by the same rule My tasks uses.
 					'prior_stage'    => (string) ( $item['prior_stage'] ?? '' ),

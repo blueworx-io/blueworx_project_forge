@@ -48,6 +48,19 @@ final class GateRecords {
 	public const SUPERSEDED = 0;
 
 	/**
+	 * Stops one record counting, keeping it on the item (#736). Used to undo a
+	 * design approval that was written just as the task was sent back.
+	 *
+	 * @param string $record_id Record id.
+	 */
+	public static function withdraw( string $record_id ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table; there is no core API for it.
+		$wpdb->update( Schema::gate_records_table(), array( 'attempt' => self::SUPERSEDED ), array( 'id' => $record_id ), array( '%d' ), array( '%s' ) );
+	}
+
+	/**
 	 * Stops this cycle's design approvals counting, keeping them on the item.
 	 *
 	 * Called when work leaves Design Review backwards (#736): the design is

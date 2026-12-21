@@ -1671,7 +1671,7 @@ final class Transition {
 		// the client email is claimed inside it but sent elsewhere — a slow
 		// Slack must not hold the move open, and a failed ping is not a
 		// failed move.
-		Notify::moved( $moved_item, $from );
+		Notify::moved( $moved_item, self::standing( $item ) );
 
 		// #682. Told after COMMIT for the same reason: a slow listener must not hold the move open.
 		do_action( 'bwx_forge_item_moved', $item, $moved_item );

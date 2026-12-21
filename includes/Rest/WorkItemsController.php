@@ -1643,14 +1643,13 @@ final class WorkItemsController {
 				return Errors::rest( 'not_in_design_review', __( 'The design can only be approved while the task is in Design Review.', 'blueworx-forge' ), Errors::STATUS_CONFLICT );
 			}
 
-			$sent = $request->get_param( Versioning::PARAM ) ?? ( $body[ Versioning::PARAM ] ?? null );
+			// Always asked for: an approval that does not say which version of the
+			// task it was made against could be about a design since replaced.
+			$sent  = $request->get_param( Versioning::PARAM ) ?? ( $body[ Versioning::PARAM ] ?? null );
+			$stale = Versioning::check( null === $sent ? null : (int) $sent, (int) $item['record_version'], $item );
 
-			if ( null !== $sent ) {
-				$stale = Versioning::check( (int) $sent, (int) $item['record_version'], $item );
-
-				if ( null !== $stale ) {
-					return $stale;
-				}
+			if ( null !== $stale ) {
+				return $stale;
 			}
 		}
 
@@ -1681,6 +1680,18 @@ final class WorkItemsController {
 		}
 
 		$refreshed = Items::get( (string) $item['id'] );
+
+		/*
+		 * #736. Checked again now it is written: if the task was sent back
+		 * between the check above and the write, the approval is for a design
+		 * that has been replaced, so it is taken back out and refused. A return
+		 * that lands after this retires the record itself.
+		 */
+		if ( 'G-DESIGN-REVIEW' === Gates::gate_of( $requirement ) && ( null === $refreshed || 'design-review' !== (string) $refreshed['stage'] || (int) $refreshed['record_version'] !== (int) $item['record_version'] ) ) {
+			GateRecords::withdraw( (string) $record['id'] );
+
+			return Errors::rest( 'stale_write', __( 'This record changed since you loaded it. Your change was not saved.', 'blueworx-forge' ), Errors::STATUS_CONFLICT );
+		}
 
 		return rest_ensure_response(
 			array(

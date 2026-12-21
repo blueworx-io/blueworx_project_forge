@@ -79,7 +79,7 @@ test('the approvals belong to the reviewer, and an administrator may stand in', 
   const atDesign = await Forge.walkTo(admin.api, atDocs, ['up-next', 'design-process', 'design-review'], { seats: { ...crew.seats, designer_id: designer } });
   const after = await admin.api.get(`/work-items/${atDesign.id}`);
   expect(after.readiness['in-development'].all.find((row) => 'G-DESIGN-REVIEW-1' === row.id).who).toBe('REV');
-  const stoodIn = await admin.api.post(`/work-items/${atDesign.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  const stoodIn = await admin.api.post(`/work-items/${atDesign.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: atDesign.record_version });
   expect(stoodIn.status(), await stoodIn.text()).toBe(200);
 
   await crew.close();
@@ -400,7 +400,7 @@ test('a design sent back from Design Review needs a fresh approval (#736)', asyn
 
   // Into review, and the reviewer's approval given.
   const reviewing = await Forge.walkTo(admin.api, atDesign, ['design-review']);
-  const approved = await admin.api.post(`/work-items/${reviewing.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  const approved = await admin.api.post(`/work-items/${reviewing.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: reviewing.record_version });
   expect(approved.status(), await approved.text()).toBe(200);
   const signed = await admin.api.get(`/work-items/${reviewing.id}`);
   expect(signed.readiness['in-development'].unmet.map((row) => row.id)).not.toContain('G-DESIGN-REVIEW-1');
@@ -414,6 +414,10 @@ test('a design sent back from Design Review needs a fresh approval (#736)', asyn
   // The old approval is not enough for the revised design.
   const revised = await admin.api.get(`/work-items/${again.id}`);
   expect(revised.readiness['in-development'].unmet.map((row) => row.id)).toContain('G-DESIGN-REVIEW-1');
+
+  // An approval has to say which version of the task it is for.
+  const unversioned = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  expect(unversioned.status()).toBe(400);
 
   // And a panel left open from before cannot approve the revised one.
   const stale = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: signed.item.record_version });
