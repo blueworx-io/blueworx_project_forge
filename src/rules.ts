@@ -631,7 +631,7 @@ export const RULES: RuleSection[] = [
         why: 'Half a conversion would leave somebody\'s time counted twice, or lost.',
       },
       {
-        what: 'A reminder shows on the calendar on every day it covers, and moves into Today in My tasks when its first day arrives. Copies turned into a task are left off the calendar, as cancelled work is.',
+        what: 'A reminder shows on the calendar on every day it covers, and moves into Today in My tasks when its first day arrives, or at once if it is urgent. Copies turned into a task are left off the calendar, as cancelled work is.',
         why: 'It is visible ahead of time and becomes a to-do when it matters.',
       },
       {
