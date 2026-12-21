@@ -1688,7 +1688,10 @@ final class WorkItemsController {
 		 * that lands after this retires the record itself.
 		 */
 		if ( 'G-DESIGN-REVIEW' === Gates::gate_of( $requirement ) && ( null === $refreshed || 'design-review' !== (string) $refreshed['stage'] || (int) $refreshed['record_version'] !== (int) $item['record_version'] ) ) {
-			GateRecords::withdraw( (string) $record['id'] );
+			// If it cannot be taken back it would still count, so that is a failure, not a refusal.
+			if ( ! GateRecords::withdraw( (string) $record['id'] ) ) {
+				return Errors::rest( 'gate_record_withdraw_failed', __( 'That could not be recorded.', 'blueworx-forge' ), 500 );
+			}
 
 			return Errors::rest( 'stale_write', __( 'This record changed since you loaded it. Your change was not saved.', 'blueworx-forge' ), Errors::STATUS_CONFLICT );
 		}

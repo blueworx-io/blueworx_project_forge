@@ -52,12 +52,15 @@ final class GateRecords {
 	 * design approval that was written just as the task was sent back.
 	 *
 	 * @param string $record_id Record id.
+	 * @return bool Whether the write went through.
 	 */
-	public static function withdraw( string $record_id ): void {
+	public static function withdraw( string $record_id ): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table; there is no core API for it.
-		$wpdb->update( Schema::gate_records_table(), array( 'attempt' => self::SUPERSEDED ), array( 'id' => $record_id ), array( '%d' ), array( '%s' ) );
+		$done = $wpdb->update( Schema::gate_records_table(), array( 'attempt' => self::SUPERSEDED ), array( 'id' => $record_id ), array( '%d' ), array( '%s' ) );
+
+		return false !== $done;
 	}
 
 	/**

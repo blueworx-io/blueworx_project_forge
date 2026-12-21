@@ -512,6 +512,8 @@ function OneItem( {
   }, [ reminder ] );
 
   async function load( fresh = false ) {
+    reads.current += 1;
+
     try {
       // After a write the kept answer is behind: read past it (#544).
       const loaded = await api< Detail >( `/work-items/${ itemId }`, fresh ? { cache: 'fresh' } : {} );
@@ -694,6 +696,9 @@ function OneItem( {
     latest.current = detail;
   }, [ detail ] );
   const queue = useRef< Promise< void > >( Promise.resolve() );
+  // #736. How many times the task has been read from outside the queued saves,
+  // so a design approval can tell its own panel's saves from somebody else's change.
+  const reads = useRef( 0 );
   // How many list changes are waiting behind the one being written (#566).
   const waitingLines = useRef( 0 );
   // Whether a list write is still owed a fresh read of the gate (#566).
@@ -905,12 +910,18 @@ function OneItem( {
    * task read again so the row shows it. The draft is left alone.
    */
   function recordPick( id: string, value: string ) {
-    // #736. The version on screen when it was chosen, not when its turn in the
-    // queue comes: a save before it may refresh the task to a newer design.
-    const version = latest.current?.item.record_version;
+    // #736. The version on screen when it was chosen. Saves queued ahead of
+    // this one are this panel's own and each moves the version on, so when the
+    // task has not been read afresh since, the version they left is the one
+    // this answer is for. If it has been read afresh, the one chosen on is kept:
+    // that read may have brought somebody else's change.
+    const chosen = latest.current?.item.record_version;
+    const readsThen = reads.current;
 
     queue.current = queue.current.then( async () => {
       try {
+        const version = reads.current === readsThen ? latest.current?.item.record_version ?? chosen : chosen;
+
         await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '', record_version: version } } );
 
         const loaded = await api< Detail >( `/work-items/${ itemId }`, { cache: 'fresh' } );
