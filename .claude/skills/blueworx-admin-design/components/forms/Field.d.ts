@@ -2,7 +2,7 @@
  * Label + control + help/error wrapper. Every input on a BlueWorx admin screen sits in one.
  */
 export interface FieldProps {
-  /** 11px uppercase label. Sentence-case words, no trailing colon. */
+  /** 14px sentence-case label. Sentence-case words, no trailing colon. */
   label?: string;
   htmlFor?: string;
   /** One line under the control. Says what the setting does, not how to type. */

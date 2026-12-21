@@ -1,5 +1,5 @@
 /**
- * Status pill for a record's state — 11px uppercase, never longer than two words.
+ * Status pill for a record's state — 12px, sentence case, never longer than two words.
  */
 export interface BadgeProps {
   children?: React.ReactNode;

@@ -18,6 +18,16 @@ commits and pull requests.
 
 - The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review, and a design sent back from Design Review needs a fresh approval when it returns (the earlier one stays on the task's record). A design approval is only taken while the task is in Design Review, and from a task panel left open from before the design was sent back it is refused. A design approval must say which version of the task it is for, from the task panel and the Daily standup alike, and one that is written just as the task is sent back is taken straight back out (and if that cannot be done, the approval fails with an error rather than being quietly kept). An approval picked just after the reviewer's own edit uses the version that edit left, so it is not refused. Resuming a paused Design Review does not send the sign-off alert again, but a task moved into Design Review from a pause elsewhere does (#736). Who and hours already lists Designer first (#663), so that part needed no change (#736).
 
+## [2.240.3] - 2026-12-21
+
+### Fixed
+
+- The rules page now says on the calendar rule that an urgent reminder moves into Today in My tasks at once, before its first day, as the priority rule above it already says. Nothing else changes: reminders already carry a priority, and an urgent one already shows in Today and on the standup (#732).
+
+### Changed
+
+- The settings-style admin screens on the studio and client sites take the shared design system's latest look: slightly larger buttons and boxes, field labels in normal case rather than capitals, and softer greys.
+
 ## [2.240.2] - 2026-12-08
 
 ### Fixed
