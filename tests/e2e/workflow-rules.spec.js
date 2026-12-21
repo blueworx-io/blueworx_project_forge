@@ -386,3 +386,28 @@ test('a task with a Designer moves on once its design checks are done', async ()
   expect(done.stage).toBe('in-development');
   expect(done.designer_id).toBe(designer);
 });
+
+test('a design sent back from Design Review needs a fresh approval (#736)', async () => {
+  test.slow();
+
+  const made = await fresh(`Re-approve ${RUN_ID}`);
+  const designer = (await Forge.seatsFor(admin.api, made)).primary_user_id;
+  const atDesign = await Forge.walkTo(admin.api, made, TO_DESIGN, { seats: { designer_id: designer } });
+
+  // Into review, and the reviewer's approval given.
+  const reviewing = await Forge.walkTo(admin.api, atDesign, ['design-review']);
+  const approved = await admin.api.post(`/work-items/${reviewing.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  expect(approved.status(), await approved.text()).toBe(200);
+  const signed = await admin.api.get(`/work-items/${reviewing.id}`);
+  expect(signed.readiness['in-development'].unmet.map((row) => row.id)).not.toContain('G-DESIGN-REVIEW-1');
+
+  // Back to Design for changes, and on again to Design Review.
+  const back = await admin.api.post(`/work-items/${reviewing.id}/return`, { to: 'design-process', reason: 'The header changes.', record_version: signed.item.record_version });
+  expect(back.status(), await back.text()).toBe(200);
+  const again = await Forge.walkTo(admin.api, (await back.json()).item, ['design-review']);
+  expect(again.stage).toBe('design-review');
+
+  // The old approval is not enough for the revised design.
+  const revised = await admin.api.get(`/work-items/${again.id}`);
+  expect(revised.readiness['in-development'].unmet.map((row) => row.id)).toContain('G-DESIGN-REVIEW-1');
+});

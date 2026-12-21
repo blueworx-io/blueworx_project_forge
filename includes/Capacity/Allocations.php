@@ -101,14 +101,16 @@ final class Allocations {
 	/**
 	 * The stage from which a seat's own part is done, while the item is still
 	 * open. The doer has handed over once it is In Review, and the designer
-	 * once the build starts; the reviewer and deliverer are done when the item
+	 * once the design goes to review; the reviewer and deliverer are done when the item
 	 * is (FINISHED). Without this, a doer's hours stayed to do until somebody
 	 * else approved the work, and landed on today as overdue (#487).
 	 *
 	 * @var array<string, string>
 	 */
 	private const PART_DONE_FROM = array(
-		self::DESIGN  => 'in-development',
+		// #736. The designer hands the design over at Design Review; the reviewer's
+		// sign-off is not the designer's time. Back to Design Process, it is to do again.
+		self::DESIGN  => 'design-review',
 		self::PRIMARY => 'in-review',
 	);
 

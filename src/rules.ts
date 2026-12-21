@@ -99,7 +99,7 @@ export const RULES: RuleSection[] = [
         why: 'Everyone agrees what is being built before the work is planned.',
       },
       {
-        what: 'To leave Design Process a task with a designer needs its responsive states and its empty, loading, error and no-access states marked done. To leave Design Review it needs the reviewer\'s design approval; a task with no designer is asked for none of that, and a design link is always optional. Leaving Design Review starts the work, so either way the client must still be on a package they can spend from.',
+        what: 'To leave Design Process a task with a designer needs its responsive states and its empty, loading, error and no-access states marked done. To leave Design Review it needs the reviewer\'s design approval; a task with no designer is asked for none of that, and a design link is always optional. A design sent back for changes needs its approval given again once it returns to Design Review, and the designer\'s hours are still to do while it is back in Design Process. Leaving Design Review starts the work, so either way the client must still be on a package they can spend from.',
         why: 'Not every task has a design, so only tasks with a designer go through the design checks.',
       },
       {

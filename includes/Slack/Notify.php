@@ -116,6 +116,20 @@ final class Notify {
 			);
 		}
 
+		// #736. The design is ready for sign-off: the reviewer is told, or the
+		// deliverer when the agent reviews. Its own message, so it never takes the
+		// place of the review alert that comes later.
+		if ( 'design-review' === $stage && '' !== $reviewer && ! ClientReviewer::is( $item ) ) {
+			self::send(
+				Events::READY,
+				(string) $item['id'],
+				$reviewer,
+				'design-review:' . (int) ( $item['cycle'] ?? 1 ) . ':' . (int) ( $item['record_version'] ?? 0 ),
+				'ready',
+				Message::ready( $item, 'design', self::client_name( $item ), self::link( $item ) )
+			);
+		}
+
 		if ( Stages::COMPLETED === $stage && '' !== (string) ( $item['deliverer_id'] ?? '' ) ) {
 			self::send(
 				Events::READY,

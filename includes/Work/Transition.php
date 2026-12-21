@@ -1477,6 +1477,25 @@ final class Transition {
 	}
 
 	/**
+	 * Whether a move takes work back out of Design Review, or from beyond it to
+	 * it or before it (#736). Moving into or out of Blocked is not that: Blocked
+	 * is paused, not sent back.
+	 *
+	 * @param string $from Stage before the move.
+	 * @param string $to   Stage after the move.
+	 * @return bool
+	 */
+	public static function leaves_design_review_backwards( string $from, string $to ): bool {
+		if ( ! Stages::exists( $from ) || ! Stages::exists( $to ) || Stages::EXCEPTION === Stages::kind( $from ) || Stages::EXCEPTION === Stages::kind( $to ) ) {
+			return false;
+		}
+
+		$here = Stages::position( 'design-review' );
+
+		return Stages::position( $from ) >= $here && Stages::position( $to ) <= $here && $from !== $to;
+	}
+
+	/**
 	 * Writes a move and its changelog entry in one transaction.
 	 *
 	 * @param array<string, mixed> $item         The item, as read.
@@ -1532,6 +1551,12 @@ final class Transition {
 				$event
 			)
 		);
+
+		// #736. Design changes after sign-off: the approval stays on the item and
+		// stops counting, so the revised design is approved afresh.
+		if ( $recorded && self::leaves_design_review_backwards( $from, $to ) ) {
+			GateRecords::supersede_design_review( (string) $item['id'], (int) $item['cycle'] );
+		}
 
 		if ( ! $recorded ) {
 			// A move nobody can account for afterwards is worse than a move that

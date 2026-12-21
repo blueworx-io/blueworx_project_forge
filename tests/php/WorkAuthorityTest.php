@@ -211,6 +211,15 @@ final class WorkAuthorityTest extends TestCase {
 	}
 
 	/**
+	 * #736. Design Review is only for work somebody designs, so an override
+	 * cannot put an undesigned task there either.
+	 */
+	public function test_the_override_cannot_put_undesigned_work_in_design_review(): void {
+		$this->assertFalse( Override::allowed( $this->item( 'up-next' ), 'design-review' ) );
+		$this->assertTrue( Override::allowed( $this->item( 'up-next', array( 'designer_id' => 'usr_d' ) ), 'design-review' ) );
+	}
+
+	/**
 	 * Two things it still cannot do. Bug Tracking exists only for bugs (#110,
 	 * WF-1), and that is a property of the stage rather than a rule about who
 	 * may move work — an override that could put a Feature there would leave it

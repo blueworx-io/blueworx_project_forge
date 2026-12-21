@@ -42,6 +42,40 @@ final class GateRecords {
 	public const MAX_VALUE = 2000;
 
 	/**
+	 * The attempt a record is moved to when it stops counting (#736). Real
+	 * attempts start at 1, so nothing written by complete() is ever this.
+	 */
+	public const SUPERSEDED = 0;
+
+	/**
+	 * Stops this cycle's design approvals counting, keeping them on the item.
+	 *
+	 * Called when work leaves Design Review backwards (#736): the design is
+	 * being changed, so the reviewer signs off the revised one afresh. Same
+	 * idea as a failed review starting a new attempt, kept apart from it so the
+	 * review attempt count the client and the reviewer see is not disturbed.
+	 *
+	 * @param string $item_id Item id.
+	 * @param int    $cycle   The item's current cycle.
+	 */
+	public static function supersede_design_review( string $item_id, int $cycle ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table; there is no core API for it.
+		$wpdb->update(
+			Schema::gate_records_table(),
+			array( 'attempt' => self::SUPERSEDED ),
+			array(
+				'item_id' => $item_id,
+				'gate'    => 'G-DESIGN-REVIEW',
+				'cycle'   => $cycle,
+			),
+			array( '%d' ),
+			array( '%s', '%s', '%d' )
+		);
+	}
+
+	/**
 	 * Records a requirement as complete.
 	 *
 	 * @param array<string, mixed> $entry item_id, client_site_id, requirement,
@@ -137,6 +171,12 @@ final class GateRecords {
 			// a failed review, because a returned item has not undone its
 			// documentation or its design.
 			if ( 'G-IN-REVIEW' === $record['gate'] && $record['attempt'] !== $attempt ) {
+				continue;
+			}
+
+			// #736. A design approval sent back for changes stays on the item
+			// but no longer counts: the revised design needs its own.
+			if ( 'G-DESIGN-REVIEW' === $record['gate'] && self::SUPERSEDED === $record['attempt'] ) {
 				continue;
 			}
 

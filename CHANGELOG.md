@@ -12,11 +12,11 @@ commits and pull requests.
 
 ### Added
 
-- A Design Review stage between Design Process and In Development. A task with a designer now goes Design Process, then Design Review, then into development: the designer's checks are done on leaving Design Process, and the reviewer signs off the design in Design Review before the build starts. A task with no designer skips Design Review, the same way it skips Design Process, and cannot be sent back to it. Design Review shows on the Work Board, in reports and on the rules page (#736).
+- A Design Review stage between Design Process and In Development. A task with a designer now goes Design Process, then Design Review, then into development: the designer's checks are done on leaving Design Process, and the reviewer signs off the design in Design Review before the build starts. A task with no designer skips Design Review, the same way it skips Design Process, and cannot be sent back to it. Design Review shows on the Work Board, in reports and on the rules page. The reviewer (or the deliverer, when the Agent reviews) gets a Slack message when a design is ready for sign-off, an admin override cannot put a task with no designer into Design Review, and the designer's Capacity hours count as done once the design reaches Design Review (#736).
 
 ### Changed
 
-- The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review. Who and hours already lists Designer first (#663), so that part needed no change (#736).
+- The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review, and a design sent back from Design Review needs a fresh approval when it returns (the earlier one stays on the task's record). Who and hours already lists Designer first (#663), so that part needed no change (#736).
 
 ## [2.240.2] - 2026-12-08
 

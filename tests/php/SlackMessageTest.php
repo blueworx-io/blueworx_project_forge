@@ -38,6 +38,7 @@ final class SlackMessageTest extends TestCase {
 
 	public function test_ready_says_which_seat(): void {
 		self::assertStringStartsWith( 'Ready for your review:', Message::ready( $this->item(), 'review', 'Acme', 'https://x' )['text'] );
+		self::assertStringStartsWith( 'Design ready for your sign-off:', Message::ready( $this->item(), 'design', 'Acme', 'https://x' )['text'] );
 		self::assertStringStartsWith( 'Ready for you to ship:', Message::ready( $this->item(), 'delivery', 'Acme', 'https://x' )['text'] );
 	}
 
