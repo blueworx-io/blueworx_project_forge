@@ -98,8 +98,9 @@ final class Notify {
 	 * Completed for the Deliverer.
 	 *
 	 * @param array<string, mixed> $item The item after the move.
+	 * @param string               $from Where the work stood before the move: its stage, or the stage it was paused from.
 	 */
-	public static function moved( array $item ): void {
+	public static function moved( array $item, string $from = '' ): void {
 		$stage = (string) ( $item['stage'] ?? '' );
 
 		// #689. When the agent reviews, the deliverer is told instead.
@@ -113,6 +114,21 @@ final class Notify {
 				'review:' . (int) ( $item['cycle'] ?? 1 ) . ':' . (int) ( $item['review_attempt'] ?? 1 ),
 				'ready',
 				Message::ready( $item, 'review', self::client_name( $item ), self::link( $item ) )
+			);
+		}
+
+		// #736. The design is ready for sign-off: the reviewer is told, or the
+		// deliverer when the agent reviews. Its own message, so it never takes the
+		// place of the review alert that comes later.
+		// Not when a paused Design Review is resumed: the sign-off was asked for already.
+		if ( 'design-review' === $stage && 'design-review' !== $from && '' !== $reviewer && ! ClientReviewer::is( $item ) ) {
+			self::send(
+				Events::READY,
+				(string) $item['id'],
+				$reviewer,
+				'design-review:' . (int) ( $item['cycle'] ?? 1 ) . ':' . (int) ( $item['record_version'] ?? 0 ),
+				'ready',
+				Message::ready( $item, 'design', self::client_name( $item ), self::link( $item ) )
 			);
 		}
 

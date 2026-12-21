@@ -86,9 +86,25 @@ final class Transitions {
 				'designer'  => false,
 			),
 		),
+		// #736. Design Review sits between Design and the build. Up Next only goes
+		// to Design with a designer, so only designed work ever reaches it. A
+		// designer cleared while the work sits in Design lets it go straight on,
+		// the way a task with none skips both.
 		'design-process'       => array(
-			'in-development' => array(
+			'design-review'  => array(
 				'gate'      => 'G-DESIGN',
+				'work_type' => null,
+				'designer'  => true,
+			),
+			'in-development' => array(
+				'gate'      => 'G-DESIGN-REVIEW',
+				'work_type' => null,
+				'designer'  => false,
+			),
+		),
+		'design-review'        => array(
+			'in-development' => array(
+				'gate'      => 'G-DESIGN-REVIEW',
 				'work_type' => null,
 			),
 		),
@@ -216,7 +232,7 @@ final class Transitions {
 	/**
 	 * Which capability a forward move needs (#112).
 	 *
-	 * Two of the eleven are not the ordinary one. Approving a review and
+	 * Two of the twelve are not the ordinary one. Approving a review and
 	 * confirming a release belong to the person the item names, not to anybody
 	 * with permission to move work — so the move itself says which capability
 	 * it wants, and the permission layer answers whether this person has it.

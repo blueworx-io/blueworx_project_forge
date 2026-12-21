@@ -1631,6 +1631,28 @@ final class WorkItemsController {
 			return $not_theirs;
 		}
 
+		/*
+		 * #736. A design approval is for the design in front of the reviewer
+		 * now. It is refused unless the task is in Design Review, and, when the
+		 * screen says which version it showed, unless that is still the version
+		 * of the task: a tab left open from before the design was sent back for
+		 * changes cannot approve the revised one.
+		 */
+		if ( 'G-DESIGN-REVIEW' === Gates::gate_of( $requirement ) ) {
+			if ( 'design-review' !== (string) $item['stage'] ) {
+				return Errors::rest( 'not_in_design_review', __( 'The design can only be approved while the task is in Design Review.', 'blueworx-forge' ), Errors::STATUS_CONFLICT );
+			}
+
+			// Always asked for: an approval that does not say which version of the
+			// task it was made against could be about a design since replaced.
+			$sent  = $request->get_param( Versioning::PARAM ) ?? ( $body[ Versioning::PARAM ] ?? null );
+			$stale = Versioning::check( null === $sent ? null : (int) $sent, (int) $item['record_version'], $item );
+
+			if ( null !== $stale ) {
+				return $stale;
+			}
+		}
+
 		$record = GateRecords::complete(
 			array(
 				'item_id'        => (string) $item['id'],
@@ -1658,6 +1680,21 @@ final class WorkItemsController {
 		}
 
 		$refreshed = Items::get( (string) $item['id'] );
+
+		/*
+		 * #736. Checked again now it is written: if the task was sent back
+		 * between the check above and the write, the approval is for a design
+		 * that has been replaced, so it is taken back out and refused. A return
+		 * that lands after this retires the record itself.
+		 */
+		if ( 'G-DESIGN-REVIEW' === Gates::gate_of( $requirement ) && ( null === $refreshed || 'design-review' !== (string) $refreshed['stage'] || (int) $refreshed['record_version'] !== (int) $item['record_version'] ) ) {
+			// If it cannot be taken back it would still count, so that is a failure, not a refusal.
+			if ( ! GateRecords::withdraw( (string) $record['id'] ) ) {
+				return Errors::rest( 'gate_record_withdraw_failed', __( 'That could not be recorded.', 'blueworx-forge' ), 500 );
+			}
+
+			return Errors::rest( 'stale_write', __( 'This record changed since you loaded it. Your change was not saved.', 'blueworx-forge' ), Errors::STATUS_CONFLICT );
+		}
 
 		return rest_ensure_response(
 			array(

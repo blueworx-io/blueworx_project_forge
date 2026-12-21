@@ -274,7 +274,7 @@ final class WorkGatesTest extends TestCase {
 	 * The approvals belong to the reviewer (2026-09-19).
 	 */
 	public function test_the_approvals_are_the_reviewers(): void {
-		foreach ( array( 'G-DOCUMENTATION-9', 'G-DESIGN-5' ) as $id ) {
+		foreach ( array( 'G-DOCUMENTATION-9', 'G-DESIGN-REVIEW-1' ) as $id ) {
 			$this->assertSame( Gates::REV, Gates::requirement( $id )['who'], $id );
 		}
 	}
@@ -453,19 +453,19 @@ final class WorkGatesTest extends TestCase {
 	 * without a designer: a package can lapse while the work is in Design.
 	 */
 	public function test_starting_work_asks_again_whether_the_client_can_spend(): void {
-		$item    = $this->item( array( 'stage' => 'design-process' ) );
+		$item    = $this->item( array( 'stage' => 'design-review' ) );
 		$lapsed  = array( 'support_hours' => array( 'sufficient' => false ) );
 		$payable = array( 'support_hours' => array( 'sufficient' => true ) );
 
-		$refused = Gates::evaluate( 'G-DESIGN', $item, array(), $lapsed );
-		$this->assertSame( array( 'G-DESIGN-9' ), array_column( $refused['unmet'], 'id' ) );
+		$refused = Gates::evaluate( 'G-DESIGN-REVIEW', $item, array(), $lapsed );
+		$this->assertSame( array( 'G-DESIGN-REVIEW-2' ), array_column( $refused['unmet'], 'id' ) );
 
-		$this->assertSame( array(), Gates::evaluate( 'G-DESIGN', $item, array(), $payable )['unmet'] );
+		$this->assertSame( array(), Gates::evaluate( 'G-DESIGN-REVIEW', $item, array(), $payable )['unmet'] );
 
-		// With a designer, the design checks are still asked as well.
-		$designed = Gates::evaluate( 'G-DESIGN', $this->item( array( 'stage' => 'design-process', 'designer_id' => 'usr_d' ) ), array(), $lapsed );
-		$this->assertContains( 'G-DESIGN-9', array_column( $designed['unmet'], 'id' ) );
-		$this->assertContains( 'G-DESIGN-5', array_column( $designed['unmet'], 'id' ) );
+		// With a designer, the design approval is still asked as well (#736).
+		$designed = Gates::evaluate( 'G-DESIGN-REVIEW', $this->item( array( 'stage' => 'design-review', 'designer_id' => 'usr_d' ) ), array(), $lapsed );
+		$this->assertContains( 'G-DESIGN-REVIEW-2', array_column( $designed['unmet'], 'id' ) );
+		$this->assertContains( 'G-DESIGN-REVIEW-1', array_column( $designed['unmet'], 'id' ) );
 	}
 
 	/**
@@ -515,15 +515,16 @@ final class WorkGatesTest extends TestCase {
 			'stage'       => 'design-process',
 			'designer_id' => 'usr_d',
 		);
-		$without  = Gates::evaluate( 'G-DESIGN', $this->item( $designed ), array() );
-		$with     = Gates::evaluate(
-			'G-DESIGN',
-			$this->item( $designed ),
-			array( Gates::DESIGN_NOT_APPLICABLE => array( 'actor' => 3 ) )
-		);
+		$na       = array( Gates::DESIGN_NOT_APPLICABLE => array( 'actor' => 3 ) );
 
-		$this->assertNotSame( array(), $without['unmet'] );
-		$this->assertSame( array(), $with['unmet'] );
+		// Both Design gates: the design checks, and the review's approval (#736).
+		foreach ( array( 'G-DESIGN', 'G-DESIGN-REVIEW' ) as $gate ) {
+			$without = Gates::evaluate( $gate, $this->item( $designed ), array() );
+			$with    = Gates::evaluate( $gate, $this->item( $designed ), $na );
+
+			$this->assertNotSame( array(), $without['unmet'], $gate );
+			$this->assertSame( array(), $with['unmet'], $gate );
+		}
 	}
 
 	/**
@@ -532,8 +533,16 @@ final class WorkGatesTest extends TestCase {
 	public function test_a_designer_means_the_design_checks_apply(): void {
 		$result = Gates::evaluate( 'G-DESIGN', $this->item( array( 'stage' => 'design-process', 'designer_id' => 'usr_d' ) ), array() );
 
-		$this->assertContains( 'G-DESIGN-5', array_column( $result['unmet'], 'id' ) );
-		$this->assertNotSame( array(), $result['all'] );
+		$this->assertContains( 'G-DESIGN-2', array_column( $result['unmet'], 'id' ) );
+		$this->assertContains( 'G-DESIGN-3', array_column( $result['unmet'], 'id' ) );
+		$this->assertNotContains( 'G-DESIGN-REVIEW-1', array_column( $result['unmet'], 'id' ) );
+
+		// #736. The approval is the Design Review's, not Design's.
+		$review = Gates::evaluate( 'G-DESIGN-REVIEW', $this->item( array( 'stage' => 'design-review', 'designer_id' => 'usr_d' ) ), array() );
+
+		$this->assertContains( 'G-DESIGN-REVIEW-1', array_column( $review['unmet'], 'id' ) );
+		$this->assertSame( 'G-DESIGN-REVIEW', Gates::gate_of( 'G-DESIGN-REVIEW-1' ) );
+		$this->assertNotSame( array(), $review['all'] );
 	}
 
 	/**
@@ -542,12 +551,12 @@ final class WorkGatesTest extends TestCase {
 	 */
 	public function test_no_designer_means_nothing_to_check_at_design(): void {
 		foreach ( array( array(), array( 'designer_id' => '' ) ) as $over ) {
-			$result = Gates::evaluate( 'G-DESIGN', $this->item( array( 'stage' => 'design-process' ) + $over ), array() );
+			$result = Gates::evaluate( 'G-DESIGN-REVIEW', $this->item( array( 'stage' => 'design-review' ) + $over ), array() );
 
 			// Nothing for a person to do; only the start-of-work hours check (#511).
 			$this->assertSame( array(), $result['unmet'] );
-			$this->assertSame( array( 'G-DESIGN-9' ), array_column( $result['checks'], 'id' ) );
-			$this->assertSame( array(), array_values( array_diff( array_column( $result['all'], 'id' ), array( 'G-DESIGN-9' ) ) ) );
+			$this->assertSame( array( 'G-DESIGN-REVIEW-2' ), array_column( $result['checks'], 'id' ) );
+			$this->assertSame( array(), array_values( array_diff( array_column( $result['all'], 'id' ), array( 'G-DESIGN-REVIEW-2' ) ) ) );
 		}
 	}
 

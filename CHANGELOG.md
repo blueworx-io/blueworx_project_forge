@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.241.0] - 2026-12-21
+
+### Added
+
+- A Design Review stage between Design Process and In Development. A task with a designer now goes Design Process, then Design Review, then into development: the designer's checks are done on leaving Design Process, and the reviewer signs off the design in Design Review before the build starts. A task with no designer skips Design Review, the same way it skips Design Process, and cannot be sent back to it. Design Review shows on the Work Board, in reports and on the rules page. The reviewer (or the deliverer, when the Agent reviews) gets a Slack message when a design is ready for sign-off, an admin override cannot put a task with no designer into Design Review, and the designer's Capacity hours count as done once the design reaches Design Review (#736).
+
+### Changed
+
+- The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review, and a design sent back from Design Review needs a fresh approval when it returns (the earlier one stays on the task's record). A design approval is only taken while the task is in Design Review, and from a task panel left open from before the design was sent back it is refused. A design approval must say which version of the task it is for, from the task panel and the Daily standup alike, and one that is written just as the task is sent back is taken straight back out (and if that cannot be done, the approval fails with an error rather than being quietly kept). An approval picked just after the reviewer's own edit uses the version that edit left, so it is not refused. Resuming a paused Design Review does not send the sign-off alert again, but a task moved into Design Review from a pause elsewhere does (#736). Who and hours already lists Designer first (#663), so that part needed no change (#736).
+
 ## [2.240.3] - 2026-12-21
 
 ### Fixed

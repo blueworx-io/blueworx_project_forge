@@ -594,7 +594,7 @@ final class CapacityAllocationsTest extends TestCase {
 		);
 	}
 
-	public function test_the_designers_part_is_done_once_the_build_starts(): void {
+	public function test_the_designers_part_is_done_once_the_design_goes_to_review(): void {
 		$designed = array(
 			'designer_id'    => 'usr_d',
 			'hours_designer' => 3.0,
@@ -602,8 +602,11 @@ final class CapacityAllocationsTest extends TestCase {
 
 		$designing = Allocations::from_item( $this->item( $designed + array( 'stage' => 'design-process' ) ) );
 		$building  = Allocations::from_item( $this->item( $designed + array( 'stage' => 'in-development' ) ) );
+		$reviewing = Allocations::from_item( $this->item( $designed + array( 'stage' => 'design-review' ) ) );
 
 		$this->assertSame( Allocations::TO_DO, array_column( $designing, 'status', 'role' )[ Allocations::DESIGN ] );
+		// #736. Handed over at Design Review: the reviewer's sign-off is not the designer's time.
+		$this->assertSame( Allocations::DONE, array_column( $reviewing, 'status', 'role' )[ Allocations::DESIGN ] );
 		$this->assertSame(
 			array(
 				Allocations::PRIMARY => Allocations::TO_DO,

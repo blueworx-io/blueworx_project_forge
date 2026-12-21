@@ -209,10 +209,15 @@ final class Gates {
 				// The design link is optional (2026-09-24): not every item has one.
 				self::done( 'G-DESIGN-2', 'Responsive states', 'Mark the responsive states as done.' ),
 				self::done( 'G-DESIGN-3', 'Empty, loading, error and permission-denied states', 'Mark all four states as done.' ),
-				self::approval( 'G-DESIGN-5', 'Design approval', 'Approve the design, as the reviewer.', self::REV ),
-				// #511. Leaving Design starts the work, so whether the client can
-				// still spend is asked again here: a package can lapse in Design.
-				self::system( 'G-DESIGN-9', 'Support-hours check', 'support_hours', 'The site still has to be on a package it can spend from when the work starts.' ),
+			),
+			// #736. Leaving Design hands the design over for review. The approval
+			// moved here with it (as G-DESIGN-REVIEW-1); the reviewer signs off before the
+			// build starts.
+			'G-DESIGN-REVIEW'  => array(
+				self::approval( 'G-DESIGN-REVIEW-1', 'Design approval', 'Approve the design, as the reviewer.', self::REV ),
+				// #511. Leaving Design Review starts the work, so whether the client
+				// can still spend is asked again here: a package can lapse in Design.
+				self::system( 'G-DESIGN-REVIEW-2', 'Support-hours check', 'support_hours', 'The site still has to be on a package it can spend from when the work starts.' ),
 			),
 			'G-UP-NEXT'        => array(
 
@@ -390,7 +395,7 @@ final class Gates {
 
 		// #511. The design checks go; the system checks stay, because leaving
 		// Design is when the work starts.
-		$design_skipped = 'G-DESIGN' === $gate && ( $no_designer || isset( $records[ self::DESIGN_NOT_APPLICABLE ] ) );
+		$design_skipped = in_array( $gate, array( 'G-DESIGN', 'G-DESIGN-REVIEW' ), true ) && ( $no_designer || isset( $records[ self::DESIGN_NOT_APPLICABLE ] ) );
 
 		foreach ( self::requirements( $gate ) as $requirement ) {
 			if ( $design_skipped && self::BY_SYSTEM !== $requirement['by'] ) {

@@ -196,6 +196,8 @@ final class ClientView {
 			$column = 'reviewer_id';
 		} elseif ( 'completed' === $stage ) {
 			$column = 'deliverer_id';
+		} elseif ( 'design-review' === $stage ) {
+			$column = 'reviewer_id';
 		} elseif ( 'design-process' === $stage && '' !== (string) ( $row['designer_id'] ?? '' ) ) {
 			$column = 'designer_id';
 		}

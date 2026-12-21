@@ -62,6 +62,7 @@ const SETTLE_AS = [
 /** Marking one outstanding requirement done, from wherever it was named. */
 type Complete = (
   itemId: string,
+  version: number,
   requirement: Requirement,
   value: string,
   evidence: string
@@ -189,14 +190,15 @@ export function StandupScreen() {
    * would be this screen holding an opinion about permission, which is the one
    * thing it must not hold.
    */
-  async function complete( itemId: string, requirement: Requirement, value: string, evidence: string ) {
+  async function complete( itemId: string, version: number, requirement: Requirement, value: string, evidence: string ) {
     setBusy( true );
     setNotice( '' );
 
     try {
       await api( '/work-items/' + itemId + '/gate', {
         method: 'POST',
-        body: { requirement: requirement.id, value, evidence },
+        // #736. The version the card showed, so a design approval from a stale card is refused.
+        body: { requirement: requirement.id, value, evidence, record_version: version },
       } );
 
       // Reloaded rather than crossed off here. Whether that was the last thing
@@ -724,7 +726,7 @@ function Card( {
               records={ {} }
               busy={ busy }
               onComplete={ ( requirement, value, evidence ) =>
-                onComplete( card.subject_id, requirement, value, evidence )
+                onComplete( card.subject_id, Number( card.detail?.record_version ?? 0 ), requirement, value, evidence )
               }
             />
           ) }

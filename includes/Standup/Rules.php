@@ -656,7 +656,7 @@ final class Rules {
 	 *
 	 * @var array<int, string>
 	 */
-	private const IN_DELIVERY = array( 'up-next', 'design-process', 'in-development', 'in-review', 'completed' );
+	private const IN_DELIVERY = array( 'up-next', 'design-process', 'design-review', 'in-development', 'in-review', 'completed' );
 
 	/**
 	 * Stages before Up Next, where work is still waiting to be triaged (#688).
@@ -700,6 +700,9 @@ final class Rules {
 					'planned_due'    => (string) ( $item['planned_due'] ?? '' ),
 					'client_id'      => (string) ( $item['client_id'] ?? '' ),
 					'client_site_id' => (string) ( $item['client_site_id'] ?? '' ),
+					// #736. The version the card was worked out from, so a design approval
+					// made from it can be refused once the task has moved on.
+					'record_version' => (int) ( $item['record_version'] ?? 0 ),
 					// #420. Who holds each seat, so the screen can say whose turn
 					// it is by the same rule My tasks uses.
 					'prior_stage'    => (string) ( $item['prior_stage'] ?? '' ),

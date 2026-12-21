@@ -68,6 +68,11 @@ final class Override {
 			return false;
 		}
 
+		// #736. Design Review is only for work somebody designs.
+		if ( 'design-review' === $to && ! Transitions::designed( $item ) ) {
+			return false;
+		}
+
 		return Stages::may_hold( $to, (string) $item['work_type'] );
 	}
 

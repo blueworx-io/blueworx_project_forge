@@ -76,10 +76,10 @@ test('the approvals belong to the reviewer, and an administrator may stand in', 
 
   // An administrator may stand in for the reviewer's design approval.
   const designer = crew.primary.id;
-  const atDesign = await Forge.walkTo(admin.api, atDocs, ['up-next', 'design-process'], { seats: { ...crew.seats, designer_id: designer } });
+  const atDesign = await Forge.walkTo(admin.api, atDocs, ['up-next', 'design-process', 'design-review'], { seats: { ...crew.seats, designer_id: designer } });
   const after = await admin.api.get(`/work-items/${atDesign.id}`);
-  expect(after.readiness['in-development'].all.find((row) => 'G-DESIGN-5' === row.id).who).toBe('REV');
-  const stoodIn = await admin.api.post(`/work-items/${atDesign.id}/gate`, { requirement: 'G-DESIGN-5', value: 'approved', evidence: '' });
+  expect(after.readiness['in-development'].all.find((row) => 'G-DESIGN-REVIEW-1' === row.id).who).toBe('REV');
+  const stoodIn = await admin.api.post(`/work-items/${atDesign.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: atDesign.record_version });
   expect(stoodIn.status(), await stoodIn.text()).toBe(200);
 
   await crew.close();
@@ -320,8 +320,10 @@ test('work with something outstanding is on the standup from the day it is captu
 // #409. The Designer decides whether a task goes through Design.
 // #511. Design follows Up Next.
 const TO_DESIGN = ['triage', 'documentation-period', 'up-next', 'design-process'];
-// The design checks themselves; G-DESIGN-9 is the start-of-work hours check (#511).
-const designRows = (detail) => detail.readiness['in-development'].all.map((row) => row.id).filter((id) => id.startsWith('G-DESIGN') && 'G-DESIGN-9' !== id);
+// The design checks themselves, asked on leaving Design for Design Review (#736)
+// and on leaving Design Review for the build; G-DESIGN-REVIEW-2 is the
+// start-of-work hours check (#511).
+const designRows = (detail, to) => detail.readiness[to].all.map((row) => row.id).filter((id) => id.startsWith('G-DESIGN') && 'G-DESIGN-REVIEW-2' !== id);
 
 test('with no Designer a task skips Design altogether (#548)', async () => {
   test.slow();
@@ -333,13 +335,13 @@ test('with no Designer a task skips Design altogether (#548)', async () => {
 
   const detail = await admin.api.get(`/work-items/${atUpNext.id}`);
   expect(detail.available).toEqual(['in-development']);
-  expect(designRows(detail)).toEqual([]);
+  expect(designRows(detail, 'in-development')).toEqual([]);
 
   const moved = await Forge.walkTo(admin.api, atUpNext, ['in-development']);
   expect(moved.stage).toBe('in-development');
 });
 
-test('with a Designer a task waits at Design for its checks, and clearing the Designer lets it go', async () => {
+test('with a Designer a task waits at Design and then Design Review, and clearing the Designer lets it go', async () => {
   test.slow();
 
   const made = await fresh(`Designer ${RUN_ID}`);
@@ -349,18 +351,26 @@ test('with a Designer a task waits at Design for its checks, and clearing the De
 
   const detail = await admin.api.get(`/work-items/${atDesign.id}`);
   expect(detail.item.designer_id).toBe(designer);
-  expect(designRows(detail)).toContain('G-DESIGN-5');
+  // #736. Design leads to Design Review, never straight to the build.
+  expect(detail.available).toEqual(['design-review']);
+  expect(designRows(detail, 'design-review')).toEqual(expect.arrayContaining(['G-DESIGN-2', 'G-DESIGN-3']));
 
-  const refused = await admin.api.post(`/work-items/${atDesign.id}/transition`, { to: 'in-development', record_version: detail.item.record_version });
+  const inReview = await Forge.walkTo(admin.api, atDesign, ['design-review']);
+  expect(inReview.stage).toBe('design-review');
+  const reviewing = await admin.api.get(`/work-items/${inReview.id}`);
+  expect(reviewing.available).toEqual(['in-development']);
+  expect(designRows(reviewing, 'in-development')).toContain('G-DESIGN-REVIEW-1');
+
+  const refused = await admin.api.post(`/work-items/${inReview.id}/transition`, { to: 'in-development', record_version: reviewing.item.record_version });
   expect(refused.status()).toBe(409);
-  expect((await refused.json()).unmet.map((row) => row.id)).toContain('G-DESIGN-5');
+  expect((await refused.json()).unmet.map((row) => row.id)).toContain('G-DESIGN-REVIEW-1');
 
   // Removing the Designer counts from then on.
-  expect((await patch(atDesign, { designer_id: '' })).status()).toBe(200);
-  const cleared = await admin.api.get(`/work-items/${atDesign.id}`);
-  expect(designRows(cleared)).toEqual([]);
+  expect((await patch(inReview, { designer_id: '' })).status()).toBe(200);
+  const cleared = await admin.api.get(`/work-items/${inReview.id}`);
+  expect(designRows(cleared, 'in-development')).toEqual([]);
 
-  const moved = await admin.api.post(`/work-items/${atDesign.id}/transition`, { to: 'in-development', record_version: cleared.item.record_version });
+  const moved = await admin.api.post(`/work-items/${inReview.id}/transition`, { to: 'in-development', record_version: cleared.item.record_version });
   expect(moved.status(), await moved.text()).toBe(200);
 });
 
@@ -375,4 +385,43 @@ test('a task with a Designer moves on once its design checks are done', async ()
   const done = await Forge.walkTo(admin.api, atDesign, ['in-development']);
   expect(done.stage).toBe('in-development');
   expect(done.designer_id).toBe(designer);
+});
+
+test('a design sent back from Design Review needs a fresh approval (#736)', async () => {
+  test.slow();
+
+  const made = await fresh(`Re-approve ${RUN_ID}`);
+  const designer = (await Forge.seatsFor(admin.api, made)).primary_user_id;
+  const atDesign = await Forge.walkTo(admin.api, made, TO_DESIGN, { seats: { designer_id: designer } });
+
+  // The design can only be approved from Design Review, not before it.
+  const early = await admin.api.post(`/work-items/${atDesign.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  expect(early.status()).toBe(409);
+
+  // Into review, and the reviewer's approval given.
+  const reviewing = await Forge.walkTo(admin.api, atDesign, ['design-review']);
+  const approved = await admin.api.post(`/work-items/${reviewing.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: reviewing.record_version });
+  expect(approved.status(), await approved.text()).toBe(200);
+  const signed = await admin.api.get(`/work-items/${reviewing.id}`);
+  expect(signed.readiness['in-development'].unmet.map((row) => row.id)).not.toContain('G-DESIGN-REVIEW-1');
+
+  // Back to Design for changes, and on again to Design Review.
+  const back = await admin.api.post(`/work-items/${reviewing.id}/return`, { to: 'design-process', reason: 'The header changes.', record_version: signed.item.record_version });
+  expect(back.status(), await back.text()).toBe(200);
+  const again = await Forge.walkTo(admin.api, (await back.json()).item, ['design-review']);
+  expect(again.stage).toBe('design-review');
+
+  // The old approval is not enough for the revised design.
+  const revised = await admin.api.get(`/work-items/${again.id}`);
+  expect(revised.readiness['in-development'].unmet.map((row) => row.id)).toContain('G-DESIGN-REVIEW-1');
+
+  // An approval has to say which version of the task it is for.
+  const unversioned = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  expect(unversioned.status()).toBe(400);
+
+  // And a panel left open from before cannot approve the revised one.
+  const stale = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: signed.item.record_version });
+  expect(stale.status()).toBe(409);
+  const accepted = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: revised.item.record_version });
+  expect(accepted.status(), await accepted.text()).toBe(200);
 });

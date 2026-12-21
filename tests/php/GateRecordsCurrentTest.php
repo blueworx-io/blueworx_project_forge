@@ -71,6 +71,25 @@ final class GateRecordsCurrentTest extends TestCase {
 		$this->assertSame( array( 'R2', 'D1' ), array_keys( $current ) );
 	}
 
+	/**
+	 * #736. A design approval retired when the design went back for changes
+	 * stays a record but no longer counts; a fresh one does.
+	 */
+	public function test_a_superseded_design_approval_stops_counting(): void {
+		$item = array(
+			'cycle'          => 1,
+			'review_attempt' => 1,
+		);
+
+		$old = $this->record( 'G-DESIGN-REVIEW-1', 1, 'G-DESIGN-REVIEW', GateRecords::SUPERSEDED, 'approved' );
+
+		$this->assertSame( array(), GateRecords::current_among( $item, array( $old ) ) );
+
+		$fresh = $this->record( 'G-DESIGN-REVIEW-1', 1, 'G-DESIGN-REVIEW', 1, 'approved again' );
+
+		$this->assertSame( 'approved again', GateRecords::current_among( $item, array( $old, $fresh ) )['G-DESIGN-REVIEW-1']['value'] );
+	}
+
 	public function test_the_newest_record_for_a_requirement_answers_it(): void {
 		$current = GateRecords::current_among(
 			array(),

@@ -42,15 +42,19 @@ final class Message {
 	 * "Ready for your review" / "Ready to ship".
 	 *
 	 * @param array<string, mixed> $item   The task.
-	 * @param string               $what   'review' or 'delivery'.
+	 * @param string               $what   'review', 'design' or 'delivery'.
 	 * @param string               $client Whose work it is.
 	 * @param string               $link   Where to open it.
 	 * @return array{text: string, blocks: array<int, array<string, mixed>>}
 	 */
 	public static function ready( array $item, string $what, string $client, string $link ): array {
-		$lead = 'review' === $what
-			? __( 'Ready for your review', 'blueworx-forge' )
-			: __( 'Ready for you to ship', 'blueworx-forge' );
+		if ( 'design' === $what ) {
+			$lead = __( 'Design ready for your sign-off', 'blueworx-forge' );
+		} else {
+			$lead = 'review' === $what
+				? __( 'Ready for your review', 'blueworx-forge' )
+				: __( 'Ready for you to ship', 'blueworx-forge' );
+		}
 
 		return self::card( $lead, (string) $item['title'], $client, (string) ( $item['planned_due'] ?? '' ), $link );
 	}

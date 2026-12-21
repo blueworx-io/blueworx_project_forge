@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 
 use Blueworx\Forge\Work\Returns;
+use Blueworx\Forge\Work\Transition;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -106,11 +107,12 @@ final class WorkReturnsTest extends TestCase {
 
 		$this->assertTrue( Returns::allowed( $item, 'future-idea' ) );
 		$this->assertTrue( Returns::allowed( $item, 'design-process' ) );
+		$this->assertTrue( Returns::allowed( $item, 'design-review' ) );
 		$this->assertTrue( Returns::allowed( $item, 'in-development' ) );
 		$this->assertFalse( Returns::allowed( $item, 'completed' ) );
 		$this->assertFalse( Returns::allowed( $item, 'bug-tracking' ) );
 		$this->assertSame(
-			array( 'future-idea', 'triage', 'documentation-period', 'up-next', 'design-process', 'in-development' ),
+			array( 'future-idea', 'triage', 'documentation-period', 'up-next', 'design-process', 'design-review', 'in-development' ),
 			Returns::targets( $item )
 		);
 	}
@@ -124,6 +126,8 @@ final class WorkReturnsTest extends TestCase {
 		$item = $this->item( 'in-development' );
 
 		$this->assertFalse( Returns::allowed( $item, 'design-process' ) );
+		// #736. Nor is Design Review.
+		$this->assertFalse( Returns::allowed( $item, 'design-review' ) );
 		$this->assertSame(
 			array( 'future-idea', 'triage', 'documentation-period', 'up-next' ),
 			Returns::targets( $item )
@@ -222,5 +226,22 @@ final class WorkReturnsTest extends TestCase {
 		$this->assertTrue( Returns::is_review_return( 'in-review', 'in-development' ) );
 		$this->assertFalse( Returns::is_review_return( 'in-review', 'documentation-period' ) );
 		$this->assertFalse( Returns::is_review_return( 'completed', 'in-development' ) );
+	}
+
+	/**
+	 * #736. A design approval is retired when work goes back from Design Review
+	 * (or from beyond it) to it or before it; pausing it in Blocked is not that.
+	 */
+	public function test_which_moves_send_the_design_back(): void {
+		$this->assertTrue( Transition::leaves_design_review_backwards( 'design-review', 'design-process' ) );
+		$this->assertTrue( Transition::leaves_design_review_backwards( 'design-review', 'up-next' ) );
+		$this->assertTrue( Transition::leaves_design_review_backwards( 'in-development', 'design-process' ) );
+		$this->assertTrue( Transition::leaves_design_review_backwards( 'in-review', 'design-review' ) );
+
+		$this->assertFalse( Transition::leaves_design_review_backwards( 'design-process', 'design-review' ) );
+		$this->assertFalse( Transition::leaves_design_review_backwards( 'design-review', 'in-development' ) );
+		$this->assertFalse( Transition::leaves_design_review_backwards( 'in-development', 'in-review' ) );
+		$this->assertFalse( Transition::leaves_design_review_backwards( 'design-review', 'blocked' ) );
+		$this->assertFalse( Transition::leaves_design_review_backwards( 'blocked', 'design-review' ) );
 	}
 }

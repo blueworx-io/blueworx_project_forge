@@ -24,7 +24,7 @@ final class WorkStagesTest extends TestCase {
 	/**
 	 * The twelve, in the order the state machine gives them.
 	 */
-	public function test_there_are_eleven_stages_in_order(): void {
+	public function test_there_are_twelve_stages_in_order(): void {
 		$this->assertSame(
 			array(
 				'future-idea',
@@ -34,6 +34,7 @@ final class WorkStagesTest extends TestCase {
 				'blocked',
 				'up-next',
 				'design-process',
+				'design-review',
 				'in-development',
 				'in-review',
 				'completed',
@@ -117,6 +118,6 @@ final class WorkStagesTest extends TestCase {
 		$this->assertNotContains( 'blocked', Stages::linear() );
 		$this->assertNotContains( 'bug-tracking', Stages::linear() );
 		$this->assertContains( 'triage', Stages::linear() );
-		$this->assertCount( 9, Stages::linear() );
+		$this->assertCount( 10, Stages::linear() );
 	}
 }

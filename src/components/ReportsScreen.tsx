@@ -92,6 +92,7 @@ const STAGE_WORD: Record< string, string > = {
   'bug-tracking': 'Bug Tracking',
   'documentation-period': 'Documentation',
   'design-process': 'Design',
+  'design-review': 'Design Review',
   blocked: 'Blocked',
   'up-next': 'Up Next',
   'in-development': 'In Development',

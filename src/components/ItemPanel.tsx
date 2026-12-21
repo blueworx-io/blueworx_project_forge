@@ -512,6 +512,8 @@ function OneItem( {
   }, [ reminder ] );
 
   async function load( fresh = false ) {
+    reads.current += 1;
+
     try {
       // After a write the kept answer is behind: read past it (#544).
       const loaded = await api< Detail >( `/work-items/${ itemId }`, fresh ? { cache: 'fresh' } : {} );
@@ -694,6 +696,9 @@ function OneItem( {
     latest.current = detail;
   }, [ detail ] );
   const queue = useRef< Promise< void > >( Promise.resolve() );
+  // #736. How many times the task has been read from outside the queued saves,
+  // so a design approval can tell its own panel's saves from somebody else's change.
+  const reads = useRef( 0 );
   // How many list changes are waiting behind the one being written (#566).
   const waitingLines = useRef( 0 );
   // Whether a list write is still owed a fresh read of the gate (#566).
@@ -905,9 +910,19 @@ function OneItem( {
    * task read again so the row shows it. The draft is left alone.
    */
   function recordPick( id: string, value: string ) {
+    // #736. The version on screen when it was chosen. Saves queued ahead of
+    // this one are this panel's own and each moves the version on, so when the
+    // task has not been read afresh since, the version they left is the one
+    // this answer is for. If it has been read afresh, the one chosen on is kept:
+    // that read may have brought somebody else's change.
+    const chosen = latest.current?.item.record_version;
+    const readsThen = reads.current;
+
     queue.current = queue.current.then( async () => {
       try {
-        await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '' } } );
+        const version = reads.current === readsThen ? latest.current?.item.record_version ?? chosen : chosen;
+
+        await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '', record_version: version } } );
 
         const loaded = await api< Detail >( `/work-items/${ itemId }`, { cache: 'fresh' } );
 
@@ -968,13 +983,13 @@ function OneItem( {
    * The picks and boxes that changed, each as a gate record with the answer
    * as its value.
    */
-  async function saveAnswers() {
+  async function saveAnswers( version: number ) {
     for ( const [ id, value ] of Object.entries( picks ) ) {
       if ( '' === value || value === recorded( id ) ) {
         continue;
       }
 
-      await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '' } } );
+      await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '', record_version: version } } );
     }
 
     for ( const [ id, value ] of Object.entries( boxes ) ) {
@@ -982,7 +997,7 @@ function OneItem( {
         continue;
       }
 
-      await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '' } } );
+      await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '', record_version: version } } );
     }
   }
 
@@ -1056,14 +1071,19 @@ function OneItem( {
     const edited = JSON.stringify( edits ) !== JSON.stringify( asDraft( current.item ) );
 
     try {
+      let version = current.item.record_version;
+
       if ( edited ) {
-        await api( `/work-items/${ itemId }`, {
+        const answer = await api< { item?: { record_version?: number } } >( `/work-items/${ itemId }`, {
           method: 'PATCH',
           body: { ...edits, record_version: current.item.record_version },
         } );
+
+        // The edit moved the task on a version; the answers go with that one.
+        version = answer?.item?.record_version ?? version + 1;
       }
 
-      await saveAnswers();
+      await saveAnswers( version );
       await load( true );
       onChanged();
       setNotice( SAVED, 'ok' );
@@ -1168,12 +1188,16 @@ function OneItem( {
 
   /** Marks one gate requirement done, with the signed-in person's name on it. */
   async function complete( requirement: Requirement, value: string, evidence: string ) {
+    // Read at the click, before anything else can refresh the task.
+    const version = latest.current?.item.record_version;
+
     setBusy( true );
 
     try {
       await api( `/work-items/${ itemId }/gate`, {
         method: 'POST',
-        body: { requirement: requirement.id, value, evidence },
+        // #736. The version shown, so an approval from a stale panel is refused.
+        body: { requirement: requirement.id, value, evidence, record_version: version },
       } );
       await load( true );
     } catch ( error ) {

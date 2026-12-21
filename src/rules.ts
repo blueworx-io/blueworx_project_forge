@@ -79,8 +79,8 @@ export const RULES: RuleSection[] = [
         why: 'So a client can see exactly what a piece of work is and be asked to review or comment at any point, without being able to change it.',
       },
       {
-        what: 'Every task starts as a Future Idea and moves forward one stage at a time: Future Idea, Triage, Bug Tracking (bugs only), Documentation Period, Up Next, Design Process (only with a designer), In Development, In Review, Completed, Released. Design comes after Up Next, so a task is planned and booked before design starts; a task with no designer goes straight from Up Next to In Development.',
-        why: 'No stage can be jumped, because jumping one would skip the checks that stage is there for; Design Process is only a stop for tasks that have a design.',
+        what: 'Every task starts as a Future Idea and moves forward one stage at a time: Future Idea, Triage, Bug Tracking (bugs only), Documentation Period, Up Next, Design Process (only with a designer), Design Review (only with a designer), In Development, In Review, Completed, Released. Design comes after Up Next, so a task is planned and booked before design starts, and the design is reviewed and signed off in Design Review before the build begins; a task with no designer goes straight from Up Next to In Development.',
+        why: 'No stage can be jumped, because jumping one would skip the checks that stage is there for; Design Process and Design Review are only stops for tasks that have a design.',
       },
       {
         what: 'To leave Future Idea a task needs a description, where it came from, someone doing the work, a different person reviewing it, and its client confirmed.',
@@ -99,11 +99,11 @@ export const RULES: RuleSection[] = [
         why: 'Everyone agrees what is being built before the work is planned.',
       },
       {
-        what: 'To leave Design Process a task with a designer needs its responsive states and its empty, loading, error and no-access states marked done, plus the reviewer\'s design approval; a task with no designer is asked for none of that, and a design link is always optional. Leaving Design starts the work, so either way the client must still be on a package they can spend from.',
+        what: 'To leave Design Process a task with a designer needs its responsive states and its empty, loading, error and no-access states marked done. To leave Design Review it needs the reviewer\'s design approval; a task with no designer is asked for none of that, and a design link is always optional. A design sent back for changes needs its approval given again once it returns to Design Review, and the designer\'s hours are still to do while it is back in Design Process. Leaving Design Review starts the work, so either way the client must still be on a package they can spend from.',
         why: 'Not every task has a design, so only tasks with a designer go through the design checks.',
       },
       {
-        what: 'To leave Up Next (into Design Process with a designer, or straight into In Development without one) a task needs the doer, reviewer and deliverer named, hours for each of them, its Deliver by, Review by and Release by dates (and Design by when it has a designer), a priority, room in everyone\'s week, and enough of the client\'s support hours.',
+        what: 'To leave Up Next (into Design Process, then Design Review, with a designer, or straight into In Development without one) a task needs the doer, reviewer and deliverer named, hours for each of them, its Deliver by, Review by and Release by dates (and Design by when it has a designer), a priority, room in everyone\'s week, and enough of the client\'s support hours.',
         why: 'Work only starts once it is fully planned, staffed and paid for.',
       },
       {
@@ -793,7 +793,7 @@ export const RULES: RuleSection[] = [
         why: 'My tasks is what you do yourself; the Agent\'s work is watched in one place.',
       },
       {
-        what: 'A task shows in someone\'s My tasks only while it is their turn: the doer\'s until review, the designer\'s at Design Process, the reviewer\'s in review, and the deliverer\'s once Completed. Recurring tasks, reminders and tasks made from a reminder are their named people\'s until review, then the reviewer\'s and the deliverer\'s like any other work, staying with their people when there is nobody in that seat. While the client reviews it, it is in nobody\'s My tasks and stays on the Daily standup until it comes back. Cancelled work is in nobody\'s My tasks.',
+        what: 'A task shows in someone\'s My tasks only while it is their turn: the doer\'s until review, the designer\'s at Design Process, the reviewer\'s at Design Review and in review, and the deliverer\'s once Completed. Recurring tasks, reminders and tasks made from a reminder are their named people\'s until review, then the reviewer\'s and the deliverer\'s like any other work, staying with their people when there is nobody in that seat. While the client reviews it, it is in nobody\'s My tasks and stays on the Daily standup until it comes back. Cancelled work is in nobody\'s My tasks.',
         why: 'Each person\'s list shows what they need to act on now, and each task appears once. Work in the client\'s hands, or that has been stopped, is not anyone\'s to act on.',
       },
       {

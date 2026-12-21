@@ -75,6 +75,7 @@ export const STAGE_LABELS: Record< string, string > = {
   'up-next': 'Up Next',
   // #511. Design after Up Next.
   'design-process': 'Design Process',
+  'design-review': 'Design Review',
   'in-development': 'In Development',
   'in-review': 'In Review',
   completed: 'Completed',

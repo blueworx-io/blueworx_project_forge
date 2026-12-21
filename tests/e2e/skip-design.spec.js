@@ -51,6 +51,7 @@ test('with no designer the next step from Up Next is In Development, and the cap
   await expect(page.getByTestId('bwx-save')).toBeVisible();
   await expect(page.locator('[data-testid="bwx-move"][data-to="in-development"]')).toBeVisible();
   await expect(page.locator('[data-testid="bwx-move"][data-to="design-process"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="bwx-move"][data-to="design-review"]')).toHaveCount(0);
   await page.close();
 
   // Everything else the gate wants, so the only thing left is the capacity.
@@ -71,6 +72,8 @@ test('with no designer the next step from Up Next is In Development, and the cap
   // And going back from In Development offers Up Next, not Design.
   const after = await admin.api.get(`/work-items/${ready.id}`);
   expect(after.returns).not.toContain('design-process');
+  // #736. Design Review is skipped the same way.
+  expect(after.returns).not.toContain('design-review');
   expect(after.returns).toContain('up-next');
 });
 
@@ -89,4 +92,18 @@ test('with a designer the task still goes through Design Process', async () => {
 
   const designed = await Forge.walkTo(admin.api, parked, ['design-process'], { seats: { designer_id: designer.id } });
   expect(designed.stage).toBe('design-process');
+
+  // #736. Design is followed by Design Review, then the build; it cannot be skipped.
+  const atDesign = await admin.api.get(`/work-items/${designed.id}`);
+  expect(atDesign.available).toEqual(['design-review']);
+
+  const skipped = await admin.api.post(`/work-items/${designed.id}/transition`, { to: 'in-development', record_version: designed.record_version });
+  expect(skipped.status()).toBe(409);
+
+  const reviewing = await Forge.walkTo(admin.api, designed, ['design-review']);
+  expect(reviewing.stage).toBe('design-review');
+  expect((await admin.api.get(`/work-items/${reviewing.id}`)).available).toEqual(['in-development']);
+
+  const building = await Forge.walkTo(admin.api, reviewing, ['in-development']);
+  expect(building.stage).toBe('in-development');
 });
