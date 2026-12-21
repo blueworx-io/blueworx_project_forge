@@ -394,6 +394,10 @@ test('a design sent back from Design Review needs a fresh approval (#736)', asyn
   const designer = (await Forge.seatsFor(admin.api, made)).primary_user_id;
   const atDesign = await Forge.walkTo(admin.api, made, TO_DESIGN, { seats: { designer_id: designer } });
 
+  // The design can only be approved from Design Review, not before it.
+  const early = await admin.api.post(`/work-items/${atDesign.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
+  expect(early.status()).toBe(409);
+
   // Into review, and the reviewer's approval given.
   const reviewing = await Forge.walkTo(admin.api, atDesign, ['design-review']);
   const approved = await admin.api.post(`/work-items/${reviewing.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '' });
@@ -410,4 +414,10 @@ test('a design sent back from Design Review needs a fresh approval (#736)', asyn
   // The old approval is not enough for the revised design.
   const revised = await admin.api.get(`/work-items/${again.id}`);
   expect(revised.readiness['in-development'].unmet.map((row) => row.id)).toContain('G-DESIGN-REVIEW-1');
+
+  // And a panel left open from before cannot approve the revised one.
+  const stale = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: signed.item.record_version });
+  expect(stale.status()).toBe(409);
+  const accepted = await admin.api.post(`/work-items/${again.id}/gate`, { requirement: 'G-DESIGN-REVIEW-1', value: 'approved', evidence: '', record_version: revised.item.record_version });
+  expect(accepted.status(), await accepted.text()).toBe(200);
 });

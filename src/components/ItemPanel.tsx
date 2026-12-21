@@ -907,7 +907,7 @@ function OneItem( {
   function recordPick( id: string, value: string ) {
     queue.current = queue.current.then( async () => {
       try {
-        await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '' } } );
+        await api( `/work-items/${ itemId }/gate`, { method: 'POST', body: { requirement: id, value, evidence: '', record_version: latest.current?.item.record_version } } );
 
         const loaded = await api< Detail >( `/work-items/${ itemId }`, { cache: 'fresh' } );
 
@@ -1173,7 +1173,8 @@ function OneItem( {
     try {
       await api( `/work-items/${ itemId }/gate`, {
         method: 'POST',
-        body: { requirement: requirement.id, value, evidence },
+        // #736. The version shown, so an approval from a stale panel is refused.
+        body: { requirement: requirement.id, value, evidence, record_version: latest.current?.item.record_version },
       } );
       await load( true );
     } catch ( error ) {

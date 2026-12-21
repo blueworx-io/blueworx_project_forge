@@ -1477,6 +1477,20 @@ final class Transition {
 	}
 
 	/**
+	 * Where work stands for the purposes of a move: the stage it is in, or the
+	 * stage it was paused from when it is Blocked (#736), so an override out of
+	 * a paused Design Review counts as leaving Design Review.
+	 *
+	 * @param array<string, mixed> $item The item, as read.
+	 * @return string
+	 */
+	private static function standing( array $item ): string {
+		$stage = (string) $item['stage'];
+
+		return Stages::BLOCKED === $stage && '' !== (string) ( $item['prior_stage'] ?? '' ) ? (string) $item['prior_stage'] : $stage;
+	}
+
+	/**
 	 * Whether a move takes work back out of Design Review, or from beyond it to
 	 * it or before it (#736). Moving into or out of Blocked is not that: Blocked
 	 * is paused, not sent back.
@@ -1552,15 +1566,27 @@ final class Transition {
 			)
 		);
 
-		// #736. Design changes after sign-off: the approval stays on the item and
-		// stops counting, so the revised design is approved afresh.
-		if ( $recorded && self::leaves_design_review_backwards( $from, $to ) ) {
-			GateRecords::supersede_design_review( (string) $item['id'], (int) $item['cycle'] );
-		}
-
 		if ( ! $recorded ) {
 			// A move nobody can account for afterwards is worse than a move that
 			// did not happen, so the stage change goes back too.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- transaction control, not a read: there is no result to cache and no way to say it through the API.
+			$wpdb->query( 'ROLLBACK' );
+
+			return new WP_Error(
+				'bwx_forge_write_failed',
+				__( 'That move could not be recorded, so it was not made.', 'blueworx-forge' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		/*
+		 * #736. Design changes after sign-off: the approval stays on the item and
+		 * stops counting, so the revised design is approved afresh. Not for a
+		 * reopen, which starts a new cycle and leaves the old one's records as
+		 * they were. In the same transaction: if the approval cannot be retired,
+		 * the move does not happen, so it cannot start development on it.
+		 */
+		if ( ! isset( $also['cycle'] ) && self::leaves_design_review_backwards( self::standing( $item ), $to ) && ! GateRecords::supersede_design_review( (string) $item['id'], (int) $item['cycle'] ) ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- transaction control, not a read: there is no result to cache and no way to say it through the API.
 			$wpdb->query( 'ROLLBACK' );
 
@@ -1645,7 +1671,7 @@ final class Transition {
 		// the client email is claimed inside it but sent elsewhere — a slow
 		// Slack must not hold the move open, and a failed ping is not a
 		// failed move.
-		Notify::moved( $moved_item );
+		Notify::moved( $moved_item, $from );
 
 		// #682. Told after COMMIT for the same reason: a slow listener must not hold the move open.
 		do_action( 'bwx_forge_item_moved', $item, $moved_item );

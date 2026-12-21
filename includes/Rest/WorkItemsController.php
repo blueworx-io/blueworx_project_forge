@@ -1631,6 +1631,29 @@ final class WorkItemsController {
 			return $not_theirs;
 		}
 
+		/*
+		 * #736. A design approval is for the design in front of the reviewer
+		 * now. It is refused unless the task is in Design Review, and, when the
+		 * screen says which version it showed, unless that is still the version
+		 * of the task: a tab left open from before the design was sent back for
+		 * changes cannot approve the revised one.
+		 */
+		if ( 'G-DESIGN-REVIEW' === Gates::gate_of( $requirement ) ) {
+			if ( 'design-review' !== (string) $item['stage'] ) {
+				return Errors::rest( 'not_in_design_review', __( 'The design can only be approved while the task is in Design Review.', 'blueworx-forge' ), Errors::STATUS_CONFLICT );
+			}
+
+			$sent = $request->get_param( Versioning::PARAM ) ?? ( $body[ Versioning::PARAM ] ?? null );
+
+			if ( null !== $sent ) {
+				$stale = Versioning::check( (int) $sent, (int) $item['record_version'], $item );
+
+				if ( null !== $stale ) {
+					return $stale;
+				}
+			}
+		}
+
 		$record = GateRecords::complete(
 			array(
 				'item_id'        => (string) $item['id'],

@@ -16,7 +16,7 @@ commits and pull requests.
 
 ### Changed
 
-- The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review, and a design sent back from Design Review needs a fresh approval when it returns (the earlier one stays on the task's record). Who and hours already lists Designer first (#663), so that part needed no change (#736).
+- The reviewer's design approval and the support-hours check now belong to leaving Design Review rather than Design Process. A task that already had its design approval recorded while in Design Process is asked for it again in Design Review, and a design sent back from Design Review needs a fresh approval when it returns (the earlier one stays on the task's record). A design approval is only taken while the task is in Design Review, and from a task panel left open from before the design was sent back it is refused. Resuming a paused Design Review does not send the sign-off alert again (#736). Who and hours already lists Designer first (#663), so that part needed no change (#736).
 
 ## [2.240.2] - 2026-12-08
 

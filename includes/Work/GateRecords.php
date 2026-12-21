@@ -57,12 +57,13 @@ final class GateRecords {
 	 *
 	 * @param string $item_id Item id.
 	 * @param int    $cycle   The item's current cycle.
+	 * @return bool Whether the write went through.
 	 */
-	public static function supersede_design_review( string $item_id, int $cycle ): void {
+	public static function supersede_design_review( string $item_id, int $cycle ): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table; there is no core API for it.
-		$wpdb->update(
+		$done = $wpdb->update(
 			Schema::gate_records_table(),
 			array( 'attempt' => self::SUPERSEDED ),
 			array(
@@ -73,6 +74,9 @@ final class GateRecords {
 			array( '%d' ),
 			array( '%s', '%s', '%d' )
 		);
+
+		// Zero rows changed is fine (nothing was approved); false is a failed write.
+		return false !== $done;
 	}
 
 	/**
