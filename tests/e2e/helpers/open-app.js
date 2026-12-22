@@ -19,9 +19,21 @@ import { test, expect } from '@playwright/test';
 const FIRST_WAIT = 30_000;
 const SECOND_WAIT = 60_000;
 
-/** Starts noting what the page does, and returns how to read it back. */
+/** What `promise` gives, or `fallback` if it has not by then: a frozen page must not hold up the retry. */
+function within(ms, promise, fallback) {
+  let timer;
+
+  return Promise.race([
+    promise.catch(() => fallback),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(fallback), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** Starts noting what the page does, and returns how to read it back and how to start afresh. */
 function watch(page) {
-  const seen = [];
+  let seen = [];
   const note = (line) => seen.push(line.slice(0, 240));
 
   page.on('console', (message) => {
@@ -37,16 +49,39 @@ function watch(page) {
     }
   });
 
-  return async (response) => {
-    const body = (await page.locator('body').innerText({ timeout: 2000 }).catch(() => '')).replace(/\s+/g, ' ').trim();
+  return {
+    // Each look is short, and gives up rather than wait: a page that froze
+    // while loading answers none of them.
+    async describe(response) {
+      const body = (await within(2000, page.locator('body').innerText({ timeout: 2000 }), '')).replace(/\s+/g, ' ').trim();
+      const title = await within(2000, page.title(), '');
 
-    return [
-      `${response?.status() ?? 'no answer'} for ${page.url()}`,
-      `title: ${await page.title().catch(() => '')}`,
-      `page says: ${body.slice(0, 300) || '(nothing)'}`,
-      ...seen.slice(-8),
-    ].join('\n');
+      return [
+        `${response?.status() ?? 'no answer'} for ${page.url()}`,
+        `title: ${title}`,
+        `page says: ${body.slice(0, 300) || '(nothing)'}`,
+        ...seen.slice(-8),
+      ].join('\n');
+    },
+    /** What is seen from here on is the next attempt's. */
+    startAgain() {
+      seen = [];
+    },
   };
+}
+
+/**
+ * One go at it: to the page, and the app on it, inside one `wait` between them.
+ * Returns the page's answer; throws if the app did not appear in time.
+ */
+async function attempt(page, path, wait, got) {
+  const until = Date.now() + wait;
+
+  // Only until the page starts to arrive ('commit'), not until every image and
+  // font has: the app is ready when its marker is, and a stalled asset must
+  // not count against it.
+  got.response = await page.goto(path, { waitUntil: 'commit', timeout: wait });
+  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible({ timeout: Math.max(1, until - Date.now()) });
 }
 
 /**
@@ -55,33 +90,38 @@ function watch(page) {
  * has no reason to change them.
  */
 export async function openApp(page, path = '/blueworx-forge/', { firstWait = FIRST_WAIT, secondWait = SECOND_WAIT } = {}) {
-  const ready = page.getByTestId('bwx-forge-ready');
-  const describe = watch(page);
-  let response;
+  const { describe, startAgain } = watch(page);
+  const got = {};
+
+  // The page's own answer is inside the wait too: a server that resets the
+  // connection or never answers is the same as one that answers with something
+  // that is not the app.
   let failure;
 
-  // Only until the page starts to arrive ('commit'), not until every image and
-  // font has: the app is ready when its marker is, and a stalled asset must
-  // not count against it. The page's own answer is inside the first wait too: a server that resets
-  // the connection or never answers is the same as one that answers with
-  // something that is not the app.
   try {
-    response = await page.goto(path, { waitUntil: 'commit', timeout: firstWait });
-    await expect(ready).toBeVisible({ timeout: firstWait });
+    await attempt(page, path, firstWait, got);
 
     return;
   } catch (error) {
     failure = error;
   }
 
-  const reason = String(failure?.message ?? failure).split('\n')[0];
-  const first = [await describe(response), `first attempt: ${reason}`].join('\n');
+  const reasonOf = (error) => String(error?.message ?? error).split('\n')[0];
+  const first = [await describe(got.response), `first attempt: ${reasonOf(failure)}`].join('\n');
 
   test.info().annotations.push({ type: 'the app did not load the first time', description: first });
   console.warn(`The app did not load the first time.\n${first}`);
 
   // Asked for afresh, not reloaded: after a failed navigation there may be no
   // page to reload.
-  await page.goto(path, { waitUntil: 'commit', timeout: secondWait });
-  await expect(ready, `the app did not load, even asked for twice. The first time:\n${first}`).toBeVisible({ timeout: secondWait });
+  startAgain();
+  got.response = undefined;
+
+  try {
+    await attempt(page, path, secondWait, got);
+  } catch (error) {
+    const second = [await describe(got.response), `second attempt: ${reasonOf(error)}`].join('\n');
+
+    throw new Error(`the app did not load, even asked for twice.\nThe first time:\n${first}\nThe second time:\n${second}`);
+  }
 }

@@ -268,12 +268,21 @@ export function spans(report) {
   const runEnd = report.stats?.startTime ? Date.parse(report.stats.startTime) + (report.stats.duration ?? 0) : 0;
   const found = new Map();
 
+  // Only the worker still going at the end ran until the run did. One that was
+  // replaced after a failure stopped earlier, and its last test is its own time.
+  let lastEnd = 0;
+
   for (const results of byWorker.values()) {
     results.sort((a, b) => a.start - b.start);
+    lastEnd = Math.max(lastEnd, ...results.map((result) => result.end));
+  }
+
+  for (const results of byWorker.values()) {
+    const finishing = Math.max(...results.map((result) => result.end)) === lastEnd;
 
     results.forEach((result, i) => {
       const next = results[i + 1];
-      const until = next ? next.start : Math.max(result.end, runEnd);
+      const until = next ? next.start : finishing ? Math.max(result.end, runEnd) : result.end;
 
       found.set(result.file, (found.get(result.file) ?? 0) + Math.max(until, result.end) - result.start);
     });

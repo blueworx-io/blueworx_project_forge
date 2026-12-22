@@ -143,3 +143,19 @@ test('spans gives each test the time until the next one starts, so setup and cle
   // 30 s of cleanup). y: from its start to the end of the run, at 100 s.
   assert.deepEqual([...spans(report)], [['x.spec.js', 50], ['y.spec.js', 40]]);
 });
+
+test('spans stops a replaced worker at its own last test, not at the end of the run', () => {
+  const at = (file, workerIndex, start, duration) => ({ file, tests: [{ results: [{ workerIndex, startTime: `2026-01-01T00:${start}Z`, duration }] }] });
+  const report = {
+    stats: { startTime: '2026-01-01T00:00:00.000Z', duration: 300_000 },
+    suites: [{
+      specs: [
+        at('failed.spec.js', 0, '00:10.000', 5000),
+        // The first worker was replaced after the failure; the second ran on.
+        at('later.spec.js', 1, '00:20.000', 10_000),
+      ],
+    }],
+  };
+
+  assert.deepEqual([...spans(report)], [['failed.spec.js', 5], ['later.spec.js', 280]]);
+});

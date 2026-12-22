@@ -66,7 +66,7 @@ test('a page that loads is asked for once, and nothing is written down', async (
   expect(notes()).toHaveLength(0);
 });
 
-test('a page that never loads still fails, and says what the first answer was', async ({ page }) => {
+test('a page that never loads still fails, and says what both answers were', async ({ page }) => {
   await serve(page, ERROR_PAGE);
 
   await expect(openApp(page, '/blueworx-forge/', WAITS)).rejects.toThrow(/even asked for twice[\s\S]*The database is busy\./);
