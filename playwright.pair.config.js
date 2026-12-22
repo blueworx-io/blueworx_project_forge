@@ -2,6 +2,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 import { STUDIO, CLIENT } from './bin/wp-pair.mjs';
+import { parsePairShard } from './bin/pair-shard.mjs';
 
 // The two-instance suite (#86). Separate from playwright.config.js on purpose:
 // the single-instance suite runs in the shared foundation's CI job, which
@@ -59,6 +60,11 @@ export default defineConfig({
   // Both sites are shared, site-wide state. Parallel workers would make one
   // spec's login another spec's logout.
   workers: 1,
+  // CI runs the suite as two halves on two runners, each with its own studio
+  // and client site (#748). PAIR_SHARD="1/2" or "2/2" picks the half; unset
+  // runs everything. Playwright splits by spec file, because specs here share
+  // site-wide state and so never run in parallel with each other.
+  shard: parsePairShard(process.env.PAIR_SHARD) ?? null,
   use: {
     baseURL,
     trace: 'on-first-retry',

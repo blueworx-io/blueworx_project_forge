@@ -8,11 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.241.2] - 2026-12-22
+
+### Changed
+- The two-site test run no longer waits out the client site's one-minute limits. The client plugin now reads how old a saved copy may get, and how long to leave between page-load checks for email, through two filters that default to the same sixty seconds, so a live client site behaves exactly as before. The test client site sets both to two seconds from a file the test setup writes into that site only, and the tests that waited a minute for them (an onboarding step sent back, a checklist step sent back, the client email, told once) now check every second instead of every five to thirty. Those tests no longer assume the first email attempt has not happened yet, because on the test site the page that sends a request can already start it.
+
 ## [2.241.1] - 2026-12-22
 
 ### Changed
 
-- The two-site test run no longer waits out the client site's one-minute limits. The client plugin now reads how old a saved copy may get, and how long to leave between page-load checks for email, through two filters that default to the same sixty seconds, so a live client site behaves exactly as before. The test client site sets both to two seconds from a file the test setup writes into that site only, and the tests that waited a minute for them (an onboarding step sent back, a checklist step sent back, the client email, told once) now check every second instead of every five to thirty. Those tests no longer assume the first email attempt has not happened yet, because on the test site the page that sends a request can already start it.
+- The two-site test suite can now be run in two halves. Setting `PAIR_SHARD` to `1/2` or `2/2` makes a run take only that half of the spec files (79 and 78 of the 157 tests), so CI can run the halves on two runners at once, each with its own studio and client site. A value it cannot read stops the run rather than running everything, and a half that runs no tests still fails. Without it the whole suite runs, as before. The workflow change that uses this is still to be made (#748).
 
 ## [2.241.0] - 2026-12-21
 
