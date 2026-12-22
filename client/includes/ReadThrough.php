@@ -152,7 +152,7 @@ final class ReadThrough {
 					'stale'      => Sync::is_stale( $state ),
 					'fetched_at' => $fetched_at,
 					'age'        => $fetched_at > 0 ? max( 0, bwx_forge_client_now() - $fetched_at ) : 0,
-					'max_age'    => Cache::MAX_AGE,
+					'max_age'    => Cache::max_age(),
 					'checked_at' => bwx_forge_client_now(),
 					'reason'     => '',
 					'status'     => 0,
