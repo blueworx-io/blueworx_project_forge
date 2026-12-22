@@ -164,14 +164,29 @@ test.describe('the client site sends the client the email', () => {
 
     await clientPerson(world.studio, world.client.id, 'theirs');
 
-    const page = await world.clientSite.context.newPage();
+    /*
+     * The request is sent to the studio as the owning site, signed, and not
+     * through the client's own screens. Loading one of those triggers the
+     * client site's own check for email (every two seconds on a test site), and
+     * an email that has already been sent or is waiting to retry is no longer
+     * in the outbox — which would let the check below pass with nothing to hide.
+     */
+    const ours = Pair.asClientSite(request, world.issued);
+    const sent = await ours.post('/client/submissions', {
+      type: 'request',
+      title: `Only ours ${RUN}`,
+      description: 'Because it would help.',
+      submitted_by: 'Someone at the client',
+    });
 
-    await page.goto(ASK);
-    await page.fill('#bwx-title', `Only ours ${RUN}`);
-    await page.fill('#bwx-description', 'Because it would help.');
-    await page.click('#submit');
-    await expect(page.locator('[data-bwx-result="sent"]')).toHaveCount(1);
-    await page.close();
+    expect(sent.status(), await sent.text()).toBe(200);
+
+    // The email is waiting, and it is the owner's to see. Without this, "the
+    // other site cannot see it" would also pass if there were nothing to see.
+    const own = await (await ours.get('/client/notifications')).json();
+
+    expect(own.ok).toBe(true);
+    expect((own.send ?? []).map((one) => one.subject).join(' ')).toContain(`Only ours ${RUN}`);
 
     /*
      * A second site, signing with its own key, asks what it should send. It is
