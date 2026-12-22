@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // #749. The CI runners are given slices of the suite that take the same time,
 // not the same number of tests.
 
-import { cuts, estimateSeconds, evenShards, featuresOf, shardOf, spans, specFiles, suite, summary, weightsFor } from '../../bin/shard-plan.mjs';
+import { cuts, estimateSeconds, evenShards, featuresOf, partial, shardOf, spans, specFiles, suite, summary, weightsFor } from '../../bin/shard-plan.mjs';
 
 const spec = (name, tests, seconds) => ({ name, tests, seconds });
 
@@ -110,14 +110,17 @@ test('one runner of six gets six weights that add up to every test in the suite'
   assert.equal(env.PWTEST_SHARD_WEIGHTS, weights.join(':'));
 });
 
-test('the real suite is split to within a minute of the average', () => {
+test('the real suite is split to within a minute of the best it can be', () => {
   const specs = suite();
+  const slowest = Math.max(...specs.map((s) => s.seconds));
 
   for (const runners of [2, 3, 4, 5, 6]) {
     const seconds = summary(specs, runners).map((run) => run.seconds);
     const mean = seconds.reduce((a, b) => a + b, 0) / runners;
+    // No runner can take less than the slowest spec, which is never split.
+    const best = Math.max(mean, slowest);
 
-    assert.ok(Math.max(...seconds) - mean <= 60, `${runners} runners: ${seconds.map((s) => Math.round(s)).join(', ')} seconds, average ${Math.round(mean)}`);
+    assert.ok(Math.max(...seconds) - best <= 60, `${runners} runners: ${seconds.map((s) => Math.round(s)).join(', ')} seconds, best possible ${Math.round(best)}`);
   }
 });
 
@@ -144,18 +147,39 @@ test('spans gives each test the time until the next one starts, so setup and cle
   assert.deepEqual([...spans(report)], [['x.spec.js', 50], ['y.spec.js', 40]]);
 });
 
-test('spans stops a replaced worker at its own last test, not at the end of the run', () => {
-  const at = (file, workerIndex, start, duration) => ({ file, tests: [{ results: [{ workerIndex, startTime: `2026-01-01T00:${start}Z`, duration }] }] });
+test('spans follows a replaced worker into the new one on its slot, and stops a slot that ran out of work at its last test', () => {
+  const at = (file, workerIndex, parallelIndex, start, duration) => ({ file, tests: [{ results: [{ workerIndex, parallelIndex, startTime: `2026-01-01T00:${start}Z`, duration }] }] });
   const report = {
     stats: { startTime: '2026-01-01T00:00:00.000Z', duration: 300_000 },
     suites: [{
       specs: [
-        at('failed.spec.js', 0, '00:10.000', 5000),
-        // The first worker was replaced after the failure; the second ran on.
-        at('later.spec.js', 1, '00:20.000', 10_000),
+        // Its setup failed: the reported 5 s leave out the setup and the restart.
+        at('failed.spec.js', 0, 0, '00:10.000', 5000),
+        // The new worker on the same slot, which ran on to the end.
+        at('later.spec.js', 1, 0, '00:20.000', 10_000),
+        // A second slot that ran out of work early.
+        at('other.spec.js', 2, 1, '00:05.000', 4000),
       ],
     }],
   };
 
-  assert.deepEqual([...spans(report)], [['failed.spec.js', 5], ['later.spec.js', 280]]);
+  assert.deepEqual([...spans(report)], [['failed.spec.js', 10], ['later.spec.js', 280], ['other.spec.js', 4]]);
+});
+
+test('partial names the specs a report holds only part of', () => {
+  const spec = (file, ...tests) => ({ file, tests: tests.map(([status, expectedStatus]) => ({ status, expectedStatus })) });
+  const report = {
+    suites: [{
+      specs: [
+        spec('whole.spec.js', ['expected', 'passed'], ['skipped', 'skipped']),
+        // A serial spec that stopped at its first failure.
+        spec('stopped.spec.js', ['unexpected', 'passed'], ['skipped', 'passed']),
+        // A filtered run: one of its two tests.
+        spec('filtered.spec.js', ['expected', 'passed']),
+      ],
+    }],
+  };
+  const specs = [{ name: 'whole.spec.js', tests: 2 }, { name: 'stopped.spec.js', tests: 2 }, { name: 'filtered.spec.js', tests: 2 }, { name: 'absent.spec.js', tests: 3 }];
+
+  assert.deepEqual([...partial(report, specs)].sort(), ['filtered.spec.js', 'stopped.spec.js']);
 });

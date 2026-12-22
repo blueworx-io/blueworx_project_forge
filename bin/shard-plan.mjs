@@ -233,6 +233,10 @@ export function summary(specs, runners) {
  *
  * Tests that never reached a worker (skipped, worker -1) did no work and have no
  * real start, so they are left out.
+ *
+ * Tests are followed by runner slot (`parallelIndex`), not by worker: a worker
+ * replaced after a failure hands its slot to a new one, and the time until the
+ * new one's first test is the failed spec's setup, cleanup and restart.
  */
 export function spans(report) {
   const byWorker = new Map();
@@ -242,12 +246,11 @@ export function spans(report) {
       for (const test of spec.tests ?? []) {
         // Every attempt: a retry is time the runner really spent.
         for (const result of test.results ?? []) {
-          const worker = result.workerIndex ?? 0;
-
-          if (worker < 0) {
+          if ((result.workerIndex ?? 0) < 0) {
             continue;
           }
 
+          const worker = result.parallelIndex ?? result.workerIndex ?? 0;
           const start = Date.parse(result.startTime);
 
           byWorker.set(worker, [...(byWorker.get(worker) ?? []), { file: spec.file, start, end: start + result.duration }]);
@@ -268,8 +271,8 @@ export function spans(report) {
   const runEnd = report.stats?.startTime ? Date.parse(report.stats.startTime) + (report.stats.duration ?? 0) : 0;
   const found = new Map();
 
-  // Only the worker still going at the end ran until the run did. One that was
-  // replaced after a failure stopped earlier, and its last test is its own time.
+  // Only the slot still going at the end ran until the run did. One that ran
+  // out of work earlier stopped there, and its last test is its own time.
   let lastEnd = 0;
 
   for (const results of byWorker.values()) {
@@ -291,6 +294,41 @@ export function spans(report) {
   return new Map([...found].map(([file, ms]) => [file, Math.round(ms / 100) / 10]));
 }
 
+/**
+ * Specs the report holds only part of, whose time is not the whole spec's: one
+ * with a test that was meant to run and did not (a serial spec stopped by a
+ * failure, a run cut short), or with fewer tests than the spec has (a filtered
+ * run).
+ */
+export function partial(report, specs = suite()) {
+  const held = new Map();
+  const cut = new Set();
+
+  const visit = (suite) => {
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) {
+        held.set(spec.file, (held.get(spec.file) ?? 0) + 1);
+
+        if ('skipped' === test.status && 'skipped' !== test.expectedStatus) {
+          cut.add(spec.file);
+        }
+      }
+    }
+
+    suite.suites?.forEach(visit);
+  };
+
+  report.suites?.forEach(visit);
+
+  for (const spec of specs) {
+    if (held.has(spec.name) && held.get(spec.name) < spec.tests) {
+      cut.add(spec.name);
+    }
+  }
+
+  return cut;
+}
+
 function show(runners) {
   const specs = suite();
   const by = summary(specs, runners);
@@ -305,16 +343,23 @@ function show(runners) {
 
 function update(reportFile) {
   const timings = readTimings();
-  const seconds = spans(JSON.parse(readFileSync(reportFile, 'utf8')));
+  const report = JSON.parse(readFileSync(reportFile, 'utf8'));
+  const seconds = spans(report);
+  const cut = partial(report);
+  let recorded = 0;
 
   for (const [file, took] of seconds) {
-    timings.files[file] = took;
+    // Part of a spec is not its time: keep what was known before.
+    if (!cut.has(file)) {
+      timings.files[file] = took;
+      recorded += 1;
+    }
   }
 
   const files = Object.fromEntries(Object.entries(timings.files).sort(([a], [b]) => a.localeCompare(b)));
 
   writeFileSync(TIMINGS_FILE, `${JSON.stringify({ ...ABOUT, files, extraTests: timings.extraTests }, null, 2)}\n`);
-  console.log(`Recorded ${seconds.size} spec(s) from ${reportFile}.`);
+  console.log(`Recorded ${recorded} spec(s) from ${reportFile}; left ${seconds.size - recorded} that only partly ran.`);
 }
 
 /** Kept at the head of the timings file, so whoever opens it knows what it is. */

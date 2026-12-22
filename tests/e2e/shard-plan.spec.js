@@ -25,6 +25,7 @@ function listed(current) {
 
   delete env.PWTEST_SHARD_WEIGHTS;
   delete env.PLAYWRIGHT_JSON_OUTPUT_NAME;
+  delete env.PLAYWRIGHT_JSON_OUTPUT_FILE;
   delete env.BWX_FORGE_COUNT_SHARDS;
 
   const run = spawnSync(process.execPath, [CLI, 'test', '--list', '--reporter=json', ...(current ? [`--shard=${current}/${RUNNERS}`] : [])], {
@@ -32,9 +33,12 @@ function listed(current) {
     env,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    // A listing that hangs must fail on its own: while it runs, this test's
+    // timeout cannot interrupt it.
+    timeout: 60_000,
   });
 
-  expect(run.status, run.stderr).toBe(0);
+  expect(run.status, run.error ? String(run.error) : run.stderr).toBe(0);
 
   const per = new Map();
   const ids = [];
@@ -74,9 +78,11 @@ test('every test is on exactly one runner, and the runners each take their share
   // The time each runner is expected to take: its tests, at their spec's pace.
   const seconds = runs.map(({ per }) => [...per].reduce((sum, [file, count]) => sum + (count * by.get(file).seconds) / by.get(file).tests, 0));
   const mean = seconds.reduce((a, b) => a + b, 0) / RUNNERS;
+  // No runner can take less than the slowest spec, which is never split.
+  const best = Math.max(mean, ...specs.map((one) => one.seconds));
 
   expect(
-    Math.max(...seconds) - mean,
+    Math.max(...seconds) - best,
     `runners expected to take ${seconds.map((s) => (s / 60).toFixed(1)).join(', ')} minutes, average ${(mean / 60).toFixed(1)}`
   ).toBeLessThanOrEqual(60);
 });

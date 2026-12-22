@@ -118,15 +118,17 @@ export async function openApp(page, path = '/blueworx-forge/', { firstWait = FIR
   test.info().annotations.push({ type: 'the app did not load the first time', description: first });
   console.warn(`The app did not load the first time.\n${first}`);
 
+  // A page that failed to load is replaced by the browser's own error page, and
+  // going straight to the address again can collide with that. Leave it first,
+  // briefly: a frozen page may not let go, and the retry must still happen.
+  await page.goto('about:blank', { timeout: 3000 }).catch(() => undefined);
+  await page.waitForURL('about:blank', { timeout: 3000 }).catch(() => undefined);
+
   // Asked for afresh, not reloaded: after a failed navigation there may be no
-  // page to reload.
+  // page to reload. The notes start again only now, so requests the first page
+  // still had open, cancelled by leaving it, stay with the first attempt.
   startAgain();
   got.response = undefined;
-
-  // A page that failed to load is replaced by the browser's own error page, and
-  // going straight to the address again can collide with that. Leave it first.
-  await page.goto('about:blank').catch(() => undefined);
-  await page.waitForURL('about:blank', { timeout: 3000 }).catch(() => undefined);
 
   try {
     await attempt(page, path, secondWait, got);
