@@ -34,16 +34,19 @@ final class Client {
 	private const MOST_PAGES = 20;
 
 	/**
-	 * Every active subscription in a store, with its customer and price.
+	 * Every subscription in a store with one of the given statuses, with its
+	 * customer and price. Active ones by default; the plan sync (#687) also
+	 * asks for the ones that ended.
 	 *
-	 * @param string $token The store's API token.
+	 * @param string             $token    The store's API token.
+	 * @param array<int, string> $statuses SureCart statuses, such as active or canceled.
 	 * @return array<int, array<string, mixed>>|WP_Error
 	 */
-	public static function subscriptions( string $token ) {
+	public static function subscriptions( string $token, array $statuses = array( 'active' ) ) {
 		$found = array();
 
 		for ( $page = 1; $page <= self::MOST_PAGES; $page++ ) {
-			$answer = self::page( $token, $page );
+			$answer = self::page( $token, $page, $statuses );
 
 			if ( is_wp_error( $answer ) ) {
 				return $answer;
@@ -78,16 +81,23 @@ final class Client {
 	}
 
 	/**
-	 * One page of active subscriptions.
+	 * One page of subscriptions.
 	 *
-	 * @param string $token The store's API token.
-	 * @param int    $page  Page number, from 1.
+	 * @param string             $token    The store's API token.
+	 * @param int                $page     Page number, from 1.
+	 * @param array<int, string> $statuses SureCart statuses.
 	 * @return array<string, mixed>|WP_Error
 	 */
-	private static function page( string $token, int $page ) {
+	private static function page( string $token, int $page, array $statuses = array( 'active' ) ) {
 		// Written by hand rather than through add_query_arg, which cannot
 		// repeat a key, and SureCart reads its lists as repeated keys.
-		$url = self::base() . '/subscriptions?status%5B%5D=active&expand%5B%5D=customer&expand%5B%5D=price&expand%5B%5D=price.product&limit=100&page=' . $page;
+		$wanted = '';
+
+		foreach ( $statuses as $status ) {
+			$wanted .= 'status%5B%5D=' . rawurlencode( $status ) . '&';
+		}
+
+		$url = self::base() . '/subscriptions?' . $wanted . 'expand%5B%5D=customer&expand%5B%5D=price&expand%5B%5D=price.product&limit=100&page=' . $page;
 
 		$response = wp_remote_get(
 			$url,

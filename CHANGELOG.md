@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.242.0] - 2026-12-22
+
+### Added
+
+- A client's support hours now follow their plan in SureCart. A package can be linked to the SureCart product or price it is sold as (on the package form), and a site's support to the SureCart subscription paying for it (on the site's Support screen). When the client upgrades, downgrades, renews or cancels in SureCart, Forge applies it on the day SureCart did, with nothing to approve. A move keeps the term dates, puts the new package name on the support period, and re-works the year's hours as the months already used at the old plan's hours plus the months left at the new plan's, so Hiraste moving from Growth (140 hours) to Launch (48 hours) three months in comes to 71, with an adjustment of −69 on the ledger. A renewal starts the next term with the full year's hours, and a subscription SureCart ends ends the cover. Each change is written to a new history with its reason in plain words, shown on the Support screen and on the client's hours page, such as "Moved from Growth to Launch on 4 Dec. Hours adjusted from 140 to 71 for this year." A new subscription starts a site on its package when its customer's email is one client's contact email and that client has one site and no support. A move to a smaller package that would leave the balance below zero holds it at zero and shows the extra hours used as an amount to settle, at the new package's hourly rate; it does not carry into the new plan, and a client who cancels having used more than they paid for settles nothing (#687).
+- A six-month minimum term. A site's support cannot be cancelled before six months after its original start; a change of package, a renewal or a suspension does not restart it. Cancelling in Forge before then is refused with the date it opens, a cancellation that comes from SureCart before then is written down and the cover carries on, and the client's hours page says the same (#687).
+
 ## [2.241.1] - 2026-12-22
 
 ### Changed

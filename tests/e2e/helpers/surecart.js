@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,7 +27,16 @@ export function installSureCartStub() {
   copyFileSync(join(ROOT, 'tests', 'php', 'fixtures', 'surecart-subscriptions.json'), join(MU, 'surecart-subscriptions.json'));
 }
 
+/**
+ * Has the stand-in store answer with exactly these subscriptions (#687), in
+ * SureCart's own shape, until the stub is removed or this is called again.
+ */
+export function setSureCartSubscriptions(subscriptions) {
+  writeFileSync(join(MU, 'surecart-override.json'), JSON.stringify({ object: 'list', data: subscriptions, pagination: { count: subscriptions.length } }));
+}
+
 export function removeSureCartStub() {
+  rmSync(join(MU, 'surecart-override.json'), { force: true });
   rmSync(join(MU, 'bwx-forge-surecart-stub.php'), { force: true });
   rmSync(join(MU, 'surecart-subscriptions.json'), { force: true });
 }

@@ -149,6 +149,8 @@ final class PackagesController {
 			return Errors::rest( 'write_failed', __( 'That package could not be saved.', 'blueworx-forge' ), 500 );
 		}
 
+		$package = self::linked( $request, $package );
+
 		$response = array_merge( array( 'package' => self::shape( $package ) ), self::answer() );
 
 		if ( '' !== $key ) {
@@ -199,6 +201,8 @@ final class PackagesController {
 		if ( null === $package ) {
 			return Errors::rest( 'write_failed', __( 'That version could not be saved.', 'blueworx-forge' ), 500 );
 		}
+
+		$package = self::linked( $request, $package );
 
 		$shaped = self::shape( $package );
 
@@ -305,6 +309,31 @@ final class PackagesController {
 			'price_per'       => sanitize_key( (string) ( $body['price_per'] ?? 'year' ) ),
 			'terms'           => sanitize_textarea_field( (string) ( $body['terms'] ?? '' ) ),
 		);
+	}
+
+	/**
+	 * Saves which SureCart product and price a package is sold as (#687), when
+	 * the request says. It is a setting on the catalogue row, not a term, so it
+	 * never writes a version.
+	 *
+	 * @param WP_REST_Request      $request Request.
+	 * @param array<string, mixed> $package The package as just saved.
+	 * @return array<string, mixed> The package, with the link saved.
+	 */
+	private static function linked( WP_REST_Request $request, array $package ): array {
+		$body = (array) $request->get_json_params();
+
+		if ( ! array_key_exists( 'surecart_product_id', $body ) && ! array_key_exists( 'surecart_price_id', $body ) ) {
+			return $package;
+		}
+
+		$saved = Packages::link(
+			(string) $package['id'],
+			sanitize_text_field( (string) ( $body['surecart_product_id'] ?? $package['surecart_product_id'] ) ),
+			sanitize_text_field( (string) ( $body['surecart_price_id'] ?? $package['surecart_price_id'] ) )
+		);
+
+		return $saved ?? $package;
 	}
 
 	/**

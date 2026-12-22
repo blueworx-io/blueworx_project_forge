@@ -82,15 +82,17 @@ final class Packages {
 
 		$now = bwx_forge_now();
 		$row = array(
-			'id'             => Ids::create( self::PREFIX ),
-			'name'           => (string) $terms['name'],
-			'status'         => Terms::ACTIVE,
-			'position'       => self::next_position(),
-			'retired_at'     => 0,
-			'created_at'     => $now,
-			'updated_at'     => $now,
-			'created_by'     => $author,
-			'record_version' => 1,
+			'id'                  => Ids::create( self::PREFIX ),
+			'name'                => (string) $terms['name'],
+			'status'              => Terms::ACTIVE,
+			'position'            => self::next_position(),
+			'retired_at'          => 0,
+			'surecart_product_id' => '',
+			'surecart_price_id'   => '',
+			'created_at'          => $now,
+			'updated_at'          => $now,
+			'created_by'          => $author,
+			'record_version'      => 1,
 		);
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table; there is no core API for it.
@@ -195,6 +197,46 @@ final class Packages {
 			'retired_at'     => Terms::RETIRED === $status ? $now : 0,
 			'updated_at'     => $now,
 			'record_version' => (int) $package['record_version'] + 1,
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
+		$wpdb->update( Schema::packages_table(), $changes, array( 'id' => $package_id ), Formats::for_row( $changes ), array( '%s' ) );
+
+		return self::get( $package_id );
+	}
+
+	/**
+	 * Says which SureCart product and price a package is sold as (#687).
+	 *
+	 * A catalogue setting, not a term: it is not in a version, so changing it
+	 * writes none, and it changes nothing anybody was sold. A blank clears it.
+	 *
+	 * @param string $package_id The package.
+	 * @param string $product_id SureCart's product id, or ''.
+	 * @param string $price_id   SureCart's price id, or ''.
+	 * @return array<string, mixed>|null Null when there is no such package.
+	 */
+	public static function link( string $package_id, string $product_id, string $price_id ): ?array {
+		global $wpdb;
+
+		$package = self::get( $package_id );
+
+		if ( null === $package ) {
+			return null;
+		}
+
+		$product_id = mb_substr( trim( $product_id ), 0, 64 );
+		$price_id   = mb_substr( trim( $price_id ), 0, 64 );
+
+		if ( (string) $package['surecart_product_id'] === $product_id && (string) $package['surecart_price_id'] === $price_id ) {
+			return $package;
+		}
+
+		$changes = array(
+			'surecart_product_id' => $product_id,
+			'surecart_price_id'   => $price_id,
+			'updated_at'          => bwx_forge_now(),
+			'record_version'      => (int) $package['record_version'] + 1,
 		);
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
@@ -483,15 +525,19 @@ final class Packages {
 	 */
 	private static function hydrate( array $row ): array {
 		return array(
-			'id'             => (string) $row['id'],
-			'name'           => (string) $row['name'],
-			'status'         => (string) $row['status'],
-			'position'       => (int) $row['position'],
-			'retired_at'     => (int) $row['retired_at'],
-			'created_at'     => (int) $row['created_at'],
-			'updated_at'     => (int) $row['updated_at'],
-			'created_by'     => (int) $row['created_by'],
-			'record_version' => (int) $row['record_version'],
+			'id'                  => (string) $row['id'],
+			'name'                => (string) $row['name'],
+			'status'              => (string) $row['status'],
+			'position'            => (int) $row['position'],
+			'retired_at'          => (int) $row['retired_at'],
+			'created_at'          => (int) $row['created_at'],
+			'updated_at'          => (int) $row['updated_at'],
+			'created_by'          => (int) $row['created_by'],
+			'record_version'      => (int) $row['record_version'],
+
+			// #687. What SureCart sells it as; '' until somebody says.
+			'surecart_product_id' => (string) ( $row['surecart_product_id'] ?? '' ),
+			'surecart_price_id'   => (string) ( $row['surecart_price_id'] ?? '' ),
 		);
 	}
 

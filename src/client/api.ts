@@ -103,6 +103,32 @@ export interface Purchase {
   expires_at?: number;
 }
 
+/** #687. A move between packages, a renewal, or a cancellation, with the reason in plain words. */
+export interface PlanChange {
+  id: string;
+  kind: 'started' | 'upgrade' | 'downgrade' | 'renewed' | 'cancelled' | 'cancel-held' | string;
+  /** `Y-m-d`. */
+  effective_on: string;
+  from_package: string;
+  to_package: string;
+  hours_before: number;
+  hours_after: number;
+  adjustment: number;
+  /** Hours used beyond what a downgrade left, and what they come to to settle. */
+  settle_hours: number;
+  settle_amount: number;
+  currency: string;
+  reason: string;
+}
+
+/** #687. The six-month minimum term. An older studio sends none of it. */
+export interface MinimumTerm {
+  started_on?: string | null;
+  allowed_from?: string | null;
+  can_cancel?: boolean;
+  reason?: string;
+}
+
 export interface Package {
   name: string;
   hours: number;
@@ -119,6 +145,8 @@ export interface SalesView {
   balance: number | null;
   support: Support | [];
   purchases: Purchase[];
+  plan_changes?: PlanChange[];
+  minimum_term?: MinimumTerm | [];
   packages: Package[];
   sync: Sync;
 }

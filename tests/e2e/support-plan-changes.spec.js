@@ -1,0 +1,343 @@
+import { test, expect } from '@playwright/test';
+import { signIn } from '../helpers/sign-in.js';
+import { signedIn, makePerson, makeSite } from './helpers/forge.js';
+import { installSureCartStub, removeSureCartStub, setSureCartSubscriptions, STUB_TOKEN } from './helpers/surecart.js';
+
+// #687. A client moves plan in SureCart and Forge follows: the year's hours
+// are re-worked from the day SureCart applied it, with a ledger line and a
+// history line saying why, and the six-month minimum term holds a cancel back.
+// Nothing is approved by anybody; the sync does it all.
+
+const RUN_ID = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+const ADMIN_USER = process.env.WP_ADMIN_USER || 'admin';
+const ADMIN_PASS = process.env.WP_ADMIN_PASS || 'admin';
+const SCREEN = '/wp-admin/admin.php?page=blueworx-forge-connections';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(() => installSureCartStub());
+test.afterAll(() => removeSureCartStub());
+
+/** YYYY-MM-DD, UTC. */
+function iso(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+/** A date some whole months before today, the day clamped to the month's length — as the studio counts them. */
+function monthsAgo(months) {
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+
+  return iso(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(now.getUTCDate(), last))));
+}
+
+/** "4 Dec", as the reason says it. */
+function shortDay(date) {
+  const [, month, day] = date.split('-').map(Number);
+
+  return `${day} ${MONTHS[month - 1]}`;
+}
+
+const TODAY = iso(new Date());
+const NOON = Math.floor(new Date(`${TODAY}T12:00:00Z`).getTime() / 1000);
+
+/** A subscription as SureCart sends it. */
+function subscription(id, priceId, extra = {}) {
+  return {
+    id,
+    object: 'subscription',
+    status: 'active',
+    created_at: NOON - 86400 * 200,
+    updated_at: NOON,
+    current_period_end_at: NOON + 86400 * 20,
+    customer: { id: `cus_${id}`, name: `Nobody ${id}`, email: `nobody-${id}@no-client.test` },
+    price: {
+      id: priceId,
+      amount: 20000,
+      currency: 'gbp',
+      recurring_interval: 'month',
+      recurring_interval_count: 1,
+      product: { id: `prod_${priceId}`, name: 'Support' },
+    },
+    ...extra,
+  };
+}
+
+let admin;
+let growth;
+let launch;
+let connection;
+const sites = {};
+
+async function newPackage(name, hours, price, priceId) {
+  const wrote = await admin.api.post('/packages', {
+    name,
+    hours,
+    hours_per: 'year',
+    price,
+    price_per: 'month',
+    currency: 'GBP',
+    validity_months: 12,
+    terms: '',
+    surecart_price_id: priceId,
+  });
+  expect(wrote.status(), await wrote.text()).toBe(200);
+
+  return (await wrote.json()).package;
+}
+
+/** A site on a package from a date, linked to a subscription in the stand-in store. */
+async function siteOn(label, pkg, from, subId) {
+  const where = await makeSite(admin.api, label, RUN_ID);
+  const put = await admin.api.post(`/client-sites/${where.site.id}/support`, { package_version: pkg.current.id, starts_on: from });
+  expect(put.status(), await put.text()).toBe(200);
+
+  const linked = await admin.api.post(`/client-sites/${where.site.id}/support/surecart`, { subscription: `${connection.id}:${subId}` });
+  expect(linked.status(), await linked.text()).toBe(200);
+  sites[label] = where.site;
+
+  return where.site;
+}
+
+async function support(site) {
+  return admin.api.get(`/client-sites/${site.id}/support`);
+}
+
+async function refresh() {
+  const done = await admin.api.post('/subscriptions/refresh', {});
+  expect(done.status()).toBe(200);
+}
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  admin = await signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
+  growth = await newPackage(`Growth ${RUN_ID}`, 140, 500, `pri_growth_${RUN_ID}`);
+  launch = await newPackage(`Launch ${RUN_ID}`, 48, 200, `pri_launch_${RUN_ID}`);
+});
+
+test.afterAll(async () => {
+  await admin?.context.close();
+});
+
+test('a package says which SureCart price it is sold as, without writing a new version', async () => {
+  expect(growth.surecart_price_id).toBe(`pri_growth_${RUN_ID}`);
+  expect(growth.versions).toHaveLength(1);
+
+  const saved = await admin.api.post(`/packages/${launch.id}/versions`, {
+    name: launch.current.name,
+    hours: 48,
+    hours_per: 'year',
+    price: 200,
+    price_per: 'month',
+    currency: 'GBP',
+    validity_months: 12,
+    terms: '',
+    surecart_price_id: `pri_launch_${RUN_ID}`,
+    surecart_product_id: `prod_launch_${RUN_ID}`,
+    record_version: launch.record_version,
+  });
+  expect(saved.status(), await saved.text()).toBe(200);
+  const body = await saved.json();
+
+  expect(body.changed).toBe(false);
+  expect(body.package.surecart_product_id).toBe(`prod_launch_${RUN_ID}`);
+  expect(body.package.versions).toHaveLength(1);
+  launch = body.package;
+});
+
+test('the store is connected', async ({ page }) => {
+  const everySite = await admin.api.get('/client-sites');
+  const studio = everySite.sites.find((one) => one.studio);
+  const checker = await makePerson(admin.api, studio.client_id, 'staff', 'planchecker');
+
+  await signIn(page, ADMIN_USER, ADMIN_PASS);
+  await page.goto(SCREEN);
+  const add = page.locator('form[data-bwx-add-store]');
+  await add.locator('input[name="name"]').fill(`Plans Store ${RUN_ID}`);
+  await add.locator('input[name="token"]').fill(STUB_TOKEN);
+  await add.locator('select[name="primary_user_id"]').selectOption(checker.id);
+  await add.locator('input[type="submit"]').click();
+  await expect(page.locator('[data-bwx-result="added"]')).toBeVisible();
+
+  setSureCartSubscriptions([]);
+  const listing = await admin.api.get('/subscriptions');
+  connection = listing.connections.find((one) => one.name === `Plans Store ${RUN_ID}`);
+  expect(connection).toBeTruthy();
+});
+
+test('Hiraste: Growth to Launch three months in works out to 71 hours, in the same term', async () => {
+  const started = monthsAgo(3);
+  const site = await siteOn('Hiraste', growth, started, 'sub_hiraste');
+  const before = await support(site);
+  const term = before.periods[0].term_ends_on;
+
+  expect(before.position.balance).toBe(140);
+
+  setSureCartSubscriptions([subscription('sub_hiraste', `pri_launch_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+
+  // The same year's term, now on the other package.
+  expect(after.periods).toHaveLength(2);
+  expect(after.periods[0].ended_because).toBe('replaced');
+  expect(after.periods[1].package_name).toBe(`Launch ${RUN_ID}`);
+  expect(after.periods[1].term_ends_on).toBe(term);
+  expect(after.periods[1].starts_on).toBe(TODAY);
+  expect(after.periods[1].hours_granted).toBe(71);
+
+  // 140 become 71: the ledger says so, in words.
+  const reason = `Moved from Growth ${RUN_ID} to Launch ${RUN_ID} on ${shortDay(TODAY)}. Hours adjusted from 140 to 71 for this year.`;
+  expect(after.position.balance).toBe(71);
+  const line = after.ledger.find((entry) => 'adjustment' === entry.event_type);
+  expect(line.hours).toBe(-69);
+  expect(line.reason).toBe(reason);
+
+  expect(after.plan_changes).toHaveLength(1);
+  expect(after.plan_changes[0]).toMatchObject({ kind: 'downgrade', hours_before: 140, hours_after: 71, adjustment: -69, settle_hours: 0, reason });
+
+  // Not applied twice by the next refresh.
+  await refresh();
+  const again = await support(site);
+  expect(again.periods).toHaveLength(2);
+  expect(again.position.balance).toBe(71);
+  expect(again.plan_changes).toHaveLength(1);
+});
+
+test('moving up gives the months left the bigger plan\'s hours', async () => {
+  const site = await siteOn('Upgrader', launch, monthsAgo(3), 'sub_up');
+
+  setSureCartSubscriptions([subscription('sub_up', `pri_growth_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.position.balance).toBe(117);
+  expect(after.plan_changes[0]).toMatchObject({ kind: 'upgrade', hours_before: 48, hours_after: 117, adjustment: 69 });
+});
+
+test('a downgrade into a negative balance holds at zero and shows what to settle', async () => {
+  const site = await siteOn('Overspent', growth, monthsAgo(3), 'sub_over');
+
+  // 100 hours used, 40 left; the year drops by 69, so 29 hours are over.
+  const used = await admin.api.post(`/client-sites/${site.id}/support/adjust`, { hours: -100, reason: 'Hours used before the move' });
+  expect(used.status(), await used.text()).toBe(200);
+
+  setSureCartSubscriptions([subscription('sub_over', `pri_launch_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+  const change = after.plan_changes[0];
+
+  expect(after.position.balance).toBe(0);
+  expect(change.kind).toBe('downgrade');
+  expect(change.settle_hours).toBe(29);
+  // Launch is GBP 200 a month over 48 hours a year: GBP 50 an hour.
+  expect(change.settle_amount).toBe(1450);
+  expect(change.reason).toContain('29 hours were used beyond the new total');
+});
+
+test('a cancel from SureCart inside the first six months is held, with the reason', async () => {
+  const site = await siteOn('Early', growth, monthsAgo(2), 'sub_early');
+
+  setSureCartSubscriptions([subscription('sub_early', `pri_growth_${RUN_ID}`, { status: 'canceled', ended_at: NOON })]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.position.state).toBe('active');
+  expect(after.plan_changes[0].kind).toBe('cancel-held');
+  expect(after.plan_changes[0].reason).toContain('six-month minimum term');
+  expect(after.minimum_term.can_cancel).toBe(false);
+
+  // And the same refusal when somebody cancels it in Forge.
+  const refused = await admin.api.post(`/client-sites/${site.id}/support/cancel`, { from: TODAY });
+  expect(refused.status()).toBe(409);
+  const error = await refused.json();
+  expect(error.code).toBe('bwx_forge_minimum_term');
+  expect(error.message).toContain('six-month minimum term');
+  expect((await support(site)).position.state).toBe('active');
+});
+
+test('the minimum term does not restart when the plan changes', async () => {
+  const site = await siteOn('Restart', growth, monthsAgo(7), 'sub_restart');
+
+  setSureCartSubscriptions([subscription('sub_restart', `pri_launch_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.periods).toHaveLength(2);
+  expect(after.minimum_term.started_on).toBe(monthsAgo(7));
+  expect(after.minimum_term.can_cancel).toBe(true);
+});
+
+test('a cancel after six months ends the cover and leaves the hours', async () => {
+  const site = await siteOn('Late', growth, monthsAgo(7), 'sub_late');
+
+  setSureCartSubscriptions([subscription('sub_late', `pri_growth_${RUN_ID}`, { status: 'canceled', ended_at: NOON })]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.position.state).toBe('lapsed');
+  expect(after.position.balance).toBe(140);
+  expect(after.plan_changes[0].kind).toBe('cancelled');
+  expect(after.plan_changes[0].settle_hours).toBe(0);
+});
+
+test('a renewal in SureCart starts the next term with the full year\'s hours', async () => {
+  // Thirteen months on: the first term ended a month ago.
+  const site = await siteOn('Renewer', growth, monthsAgo(13), 'sub_renew');
+
+  setSureCartSubscriptions([subscription('sub_renew', `pri_growth_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.periods).toHaveLength(2);
+  expect(after.periods[1].began_because).toBe('renewed');
+  expect(after.periods[1].hours_granted).toBe(140);
+  expect(after.position.state).toBe('active');
+  expect(after.plan_changes[0].kind).toBe('renewed');
+  expect(after.plan_changes[0].reason).toContain('140 hours added for the new year');
+});
+
+/** Opens the Support screen on one of this run's sites, in the app. */
+async function openSupport(page, site) {
+  await signIn(page, ADMIN_USER, ADMIN_PASS);
+  await page.goto('/blueworx-forge/');
+  await page.getByTestId('bwx-screen-support').click();
+  const picker = page.getByTestId('bwx-client-choice');
+  await expect(picker).toBeEnabled({ timeout: 30_000 });
+  await picker.selectOption(site.id);
+  await expect(page.getByTestId('bwx-support-state')).toBeVisible({ timeout: 30_000 });
+}
+
+test('the Support screen shows each change with its reason, and what to settle', async ({ page }) => {
+  test.slow();
+
+  await openSupport(page, sites.Overspent);
+
+  const changes = page.getByTestId('bwx-support-plan-changes');
+  await expect(changes).toContainText('Moved from Growth', { timeout: 30_000 });
+  await expect(changes).toContainText('Hours adjusted from 140 to 71 for this year.');
+  await expect(page.getByTestId('bwx-support-plan-settle')).toContainText('To settle: GBP 1,450');
+  await expect(page.getByTestId('bwx-support-balance')).toHaveAttribute('data-balance', '0');
+});
+
+test('cancelling inside the minimum term is refused on the Support screen, with the reason', async ({ page }) => {
+  test.slow();
+
+  await openSupport(page, sites.Early);
+
+  await expect(page.getByTestId('bwx-support-minimum-term')).toContainText('six-month minimum term');
+
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByTestId('bwx-support-cancel').click();
+
+  // The test server answers one request at a time, so the refusal can take a while.
+  await expect(page.getByTestId('bwx-support-notice')).toContainText('cannot be cancelled before', { timeout: 30_000 });
+  await expect(page.getByTestId('bwx-support-state')).toHaveAttribute('data-state', 'active');
+});

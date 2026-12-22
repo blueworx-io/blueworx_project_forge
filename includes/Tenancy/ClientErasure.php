@@ -88,6 +88,7 @@ final class ClientErasure {
 			array( Schema::site_onboarding_table(), 'client_site_id', self::BY_SITE ),
 			array( Schema::hour_ledger_table(), 'client_site_id', self::BY_SITE ),
 			array( Schema::site_packages_table(), 'client_site_id', self::BY_SITE ),
+			array( Schema::plan_changes_table(), 'client_site_id', self::BY_SITE ),
 			array( Schema::notification_events_table(), 'client_site_id', self::BY_SITE ),
 			array( Schema::notification_events_table(), 'client_id', self::BY_CLIENT ),
 			array( Schema::integrations_table(), 'client_site_id', self::BY_SITE ),

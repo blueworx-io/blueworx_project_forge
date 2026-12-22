@@ -11,6 +11,8 @@ namespace Blueworx\Forge\Rest;
 
 use Blueworx\Forge\Commerce\Assignments;
 use Blueworx\Forge\Commerce\Ledger;
+use Blueworx\Forge\Commerce\MinimumTerm;
+use Blueworx\Forge\Commerce\PlanChanges;
 use Blueworx\Forge\Commerce\Packages;
 use Blueworx\Forge\Commerce\ProRata;
 use Blueworx\Forge\Commerce\Sales;
@@ -82,6 +84,7 @@ final class SupportController {
 			array( 'POST', '/suspend', 'suspend' ),
 			array( 'POST', '/resume', 'resume' ),
 			array( 'POST', '/cancel', 'cancel' ),
+			array( 'POST', '/surecart', 'link' ),
 		);
 
 		foreach ( $routes as list( $method, $path, $callback ) ) {
@@ -521,10 +524,42 @@ final class SupportController {
 			return Boundary::absent( 'client_site' );
 		}
 
-		$body = (array) $request->get_json_params();
-		$done = Assignments::cancel( (string) $site['id'], self::from( $body ), get_current_user_id(), Support::CANCELLED );
+		$body    = (array) $request->get_json_params();
+		$from    = self::from( $body );
+		$started = MinimumTerm::started_on( Assignments::for_site( (string) $site['id'] ) );
+
+		// #687. Clients get the year's hours up front, so there is no cancelling
+		// inside the first six months — said here, and said why.
+		if ( MinimumTerm::blocks( $started, $from ) ) {
+			return Errors::rest( 'minimum_term', MinimumTerm::reason( $started ), 409 );
+		}
+
+		$done = Assignments::cancel( (string) $site['id'], $from, get_current_user_id(), Support::CANCELLED );
 
 		return $done ? rest_ensure_response( self::answer( $site ) ) : self::refused();
+	}
+
+	/**
+	 * Says which SureCart subscription pays for the site's running period, so
+	 * a change of plan in SureCart changes its hours (#687). An empty one
+	 * unlinks it.
+	 *
+	 * Idempotent by nature, so it carries no retry key.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function link( WP_REST_Request $request ) {
+		$site = ClientSites::get( (string) $request['site_id'] );
+
+		if ( null === $site ) {
+			return Boundary::absent( 'client_site' );
+		}
+
+		$body = (array) $request->get_json_params();
+		$ref  = sanitize_text_field( (string) ( $body['subscription'] ?? '' ) );
+
+		return Assignments::link( (string) $site['id'], $ref ) ? rest_ensure_response( self::answer( $site ) ) : self::refused();
 	}
 
 	/**
@@ -711,23 +746,46 @@ final class SupportController {
 		$state  = (string) $answer['state'];
 
 		return array(
-			'ok'       => true,
-			'site'     => array(
+			'ok'           => true,
+			'site'         => array(
 				'id'        => $id,
 				'name'      => (string) $site['name'],
 				'client_id' => (string) $site['client_id'],
 			),
-			'position' => array(
+			'position'     => array(
 				'state'         => $state,
 				'label'         => Support::label( $state ),
 				'may_use_hours' => (bool) $answer['may_use_hours'],
 				'covered_until' => '' !== (string) $answer['ends_on'] ? (string) $answer['ends_on'] : null,
 				'balance'       => Ledger::balance( $id ),
 			),
-			'periods'  => array_map( array( self::class, 'period' ), Assignments::for_site( $id ) ),
-			'ledger'   => array_map( array( self::class, 'entry' ), Ledger::for_site( $id ) ),
+			'periods'      => array_map( array( self::class, 'period' ), Assignments::for_site( $id ) ),
+
+			// #687. What each move between packages did to the hours, and the
+			// minimum term a cancel is held against.
+			'plan_changes' => PlanChanges::for_site( $id ),
+			'minimum_term' => self::minimum_term( $id, $today ),
+			'ledger'       => array_map( array( self::class, 'entry' ), Ledger::for_site( $id ) ),
 			// #406. What is sold, and for what, is the administrator's.
-			'packages' => Permissions::manage() ? self::packages() : array(),
+			'packages'     => Permissions::manage() ? self::packages() : array(),
+		);
+	}
+
+	/**
+	 * Where a site stands against the six-month minimum term.
+	 *
+	 * @param string $site_id The site.
+	 * @param string $today   YYYY-MM-DD.
+	 * @return array<string, mixed>
+	 */
+	public static function minimum_term( string $site_id, string $today ): array {
+		$started = MinimumTerm::started_on( Assignments::for_site( $site_id ) );
+
+		return array(
+			'started_on'   => '' === $started ? null : $started,
+			'allowed_from' => '' === $started ? null : MinimumTerm::allowed_from( $started ),
+			'can_cancel'   => ! MinimumTerm::blocks( $started, $today ),
+			'reason'       => '' === $started ? '' : MinimumTerm::reason( $started ),
 		);
 	}
 

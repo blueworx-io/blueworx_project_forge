@@ -24,7 +24,7 @@ final class Schema {
 	/**
 	 * The schema's own version. Bump on any change to definitions().
 	 */
-	public const VERSION = 60;
+	public const VERSION = 61;
 
 	/**
 	 * Option holding the version a site has actually built.
@@ -379,6 +379,18 @@ final class Schema {
 	}
 
 	/**
+	 * The plan changes table's full name: what each move between support
+	 * packages did to a site's hours, kept for its history.
+	 *
+	 * @return string
+	 */
+	public static function plan_changes_table(): string {
+		global $wpdb;
+
+		return $wpdb->prefix . 'bwx_forge_plan_changes';
+	}
+
+	/**
 	 * The subscriptions table's full name.
 	 *
 	 * @return string
@@ -574,6 +586,7 @@ final class Schema {
 		$package_versions = self::package_versions_table();
 		$ledger           = self::hour_ledger_table();
 		$site_packages    = self::site_packages_table();
+		$plan_changes     = self::plan_changes_table();
 		$meeting_series   = self::meeting_series_table();
 		$occurrences      = self::meeting_occurrences_table();
 		$meeting_events   = self::meeting_events_table();
@@ -1312,13 +1325,45 @@ final class Schema {
 	currency varchar(3) NOT NULL DEFAULT 'GBP',
 	prorated tinyint(1) NOT NULL DEFAULT 0,
 	note varchar(191) NOT NULL DEFAULT '',
+	surecart_ref varchar(100) NOT NULL DEFAULT '',
 	created_at bigint(20) unsigned NOT NULL DEFAULT 0,
 	updated_at bigint(20) unsigned NOT NULL DEFAULT 0,
 	created_by bigint(20) unsigned NOT NULL DEFAULT 0,
 	record_version bigint(20) unsigned NOT NULL DEFAULT 1,
 	PRIMARY KEY  (id),
 	KEY site_dates (client_site_id, starts_on),
-	KEY client_id (client_id)
+	KEY client_id (client_id),
+	KEY surecart_ref (surecart_ref)
+) {$collate};",
+
+			/*
+			 * #687. What each move between support packages did to a site's
+			 * hours, and each early cancellation that was held back, written
+			 * once. The ledger line says what moved; this says why, in the
+			 * words the client reads, and is what keeps a SureCart change from
+			 * being applied twice (event_key is unique).
+			 */
+			$plan_changes      => "CREATE TABLE {$plan_changes} (
+	id varchar(32) NOT NULL,
+	client_site_id varchar(32) NOT NULL,
+	client_id varchar(32) NOT NULL,
+	kind varchar(20) NOT NULL DEFAULT '',
+	event_key varchar(150) NOT NULL DEFAULT '',
+	effective_on varchar(10) NOT NULL DEFAULT '',
+	from_package varchar(191) NOT NULL DEFAULT '',
+	to_package varchar(191) NOT NULL DEFAULT '',
+	hours_before decimal(10,2) NOT NULL DEFAULT 0,
+	hours_after decimal(10,2) NOT NULL DEFAULT 0,
+	adjustment decimal(10,2) NOT NULL DEFAULT 0,
+	settle_hours decimal(10,2) NOT NULL DEFAULT 0,
+	settle_amount int(11) unsigned NOT NULL DEFAULT 0,
+	currency varchar(3) NOT NULL DEFAULT 'GBP',
+	reason varchar(255) NOT NULL DEFAULT '',
+	created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+	created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+	PRIMARY KEY  (id),
+	UNIQUE KEY event_key (event_key),
+	KEY site_dates (client_site_id, effective_on)
 ) {$collate};",
 
 			/*
@@ -1381,6 +1426,8 @@ final class Schema {
 	name varchar(191) NOT NULL DEFAULT '',
 	status varchar(20) NOT NULL DEFAULT 'active',
 	position smallint(5) unsigned NOT NULL DEFAULT 0,
+	surecart_product_id varchar(64) NOT NULL DEFAULT '',
+	surecart_price_id varchar(64) NOT NULL DEFAULT '',
 	retired_at bigint(20) unsigned NOT NULL DEFAULT 0,
 	created_at bigint(20) unsigned NOT NULL DEFAULT 0,
 	updated_at bigint(20) unsigned NOT NULL DEFAULT 0,

@@ -2,7 +2,7 @@ import { Clock, CloudOff, Package as PackageIcon } from 'lucide-react';
 import { Button, Card, DataView, EmptyState, Eyebrow, Meter, Tag } from '../../kit';
 import type { Column } from '../../kit';
 import { api, day, hours } from '../api';
-import type { Package, Purchase, SalesView, WorkspaceView } from '../api';
+import type { Package, PlanChange, Purchase, SalesView, WorkspaceView } from '../api';
 import { useView } from '../useView';
 
 /*
@@ -44,6 +44,7 @@ function Plan( { sales }: { sales: SalesView } ) {
   const used = Math.max( 0, allocation - balance );
   const active = entitlement?.may_use_hours ?? false;
   const noChargeableWork = support?.refused.includes( 'chargeable-work' ) ?? false;
+  const minimum = Array.isArray( sales.minimum_term ) ? null : sales.minimum_term ?? null;
 
   return (
     <Card testId="bwx-plan">
@@ -97,6 +98,12 @@ function Plan( { sales }: { sales: SalesView } ) {
           title={ entitlement ? 'No hours on your plan' : 'Not read yet' }
           body={ entitlement ? 'Nothing has been assigned to your site yet. The packages below are what is on offer.' : 'Your support position has not been read from the studio yet.' }
         />
+      ) }
+
+      { minimum && minimum.started_on && ! minimum.can_cancel && (
+        <p className="fc-notice" data-testid="bwx-minimum-term">
+          { minimum.reason }
+        </p>
       ) }
 
       { noChargeableWork && (
@@ -165,6 +172,32 @@ interface Row extends Record< string, unknown > {
   purchase: Purchase;
 }
 
+/** #687. Each change to the plan, newest first, with why the hours moved. */
+function Changes( { changes }: { changes: PlanChange[] } ) {
+  if ( 0 === changes.length ) return null;
+
+  return (
+    <Card pad={ 0 } testId="bwx-plan-changes">
+      <div className="fc-card-head">
+        <h3>Changes to your plan</h3>
+      </div>
+      <ul className="fc-stack" style={ { listStyle: 'none', margin: 0, padding: '0 16px 16px' } }>
+        { changes.map( ( change ) => (
+          <li key={ change.id } data-testid="bwx-plan-change">
+            <span className="fc-muted fk-mono">{ day( change.effective_on ) }</span>
+            <div>{ change.reason }</div>
+            { change.settle_hours > 0 && (
+              <div className="fc-notice" data-testid="bwx-plan-settle">
+                { `To settle: ${ hours( change.settle_hours ) } used beyond your new total, ${ money( change.settle_amount, change.currency ) }.` }
+              </div>
+            ) }
+          </li>
+        ) ) }
+      </ul>
+    </Card>
+  );
+}
+
 function History( { purchases }: { purchases: Purchase[] } ) {
   const rows: Row[] = purchases.map( ( purchase, i ) => ( { id: String( i ), purchase } ) );
   const columns: Column< Row >[] = [
@@ -218,6 +251,8 @@ export function Sales() {
             <h3 className="fc-h3">Support packages</h3>
             <Packages packages={ sales.view.packages } />
           </section>
+
+          <Changes changes={ sales.view.plan_changes ?? [] } />
 
           <History purchases={ sales.view.purchases } />
         </>

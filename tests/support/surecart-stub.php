@@ -54,6 +54,17 @@ add_filter(
 			return bwx_forge_surecart_stub_response( array( 'error' => 'unauthorized' ), 401 );
 		}
 
+		// A spec that needs its own subscriptions writes them here (#687); they
+		// are served exactly as written, whatever status was asked for, and the
+		// caller picks out the ones it wants.
+		if ( is_readable( __DIR__ . '/surecart-override.json' ) ) {
+			$override = json_decode( (string) file_get_contents( __DIR__ . '/surecart-override.json' ), true );
+
+			if ( is_array( $override ) ) {
+				return bwx_forge_surecart_stub_response( $override, 200 );
+			}
+		}
+
 		// The fixture is copied in beside this file by the helper.
 		$fixture = json_decode( (string) file_get_contents( __DIR__ . '/surecart-subscriptions.json' ), true );
 
