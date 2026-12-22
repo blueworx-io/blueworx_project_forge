@@ -1,5 +1,11 @@
 // @ts-check
 import { defineConfig, devices } from '@playwright/test';
+import { evenShards } from './bin/shard-plan.mjs';
+
+// When CI runs this as one runner of several (`--shard=i/n`), the suite is cut
+// so every runner takes the same time rather than holding the same number of
+// tests (#749). Does nothing for a run that is not sharded. See bin/shard-plan.mjs.
+evenShards();
 
 // The suite runs against a disposable real WordPress the run provisions itself
 // (PHP + SQLite, no Docker), never a hosted staging site. Locally:

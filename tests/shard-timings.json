@@ -1,0 +1,11 @@
+{
+  "about": [
+    "Real seconds each spec took, by bin/shard-plan.mjs, so CI can give every runner the same amount of time.",
+    "A spec not listed here is estimated from what it does. Refresh with: node bin/shard-plan.mjs update <playwright-report.json>.",
+    "extraTests: tests a spec makes in a loop, which the source count misses."
+  ],
+  "files": {},
+  "extraTests": {
+    "gantt.spec.js": 1
+  }
+}
