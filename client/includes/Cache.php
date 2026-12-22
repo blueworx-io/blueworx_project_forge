@@ -48,6 +48,22 @@ final class Cache {
 	public const MAX_AGE = 60;
 
 	/**
+	 * How old a copy may be before it is refreshed, in seconds.
+	 *
+	 * Sixty unless a filter says otherwise. The filter is there for the test
+	 * sites, which shorten it so a test does not have to sit out a minute; the
+	 * plugin never changes it itself, and a value that is not a whole number of
+	 * seconds above zero is ignored.
+	 *
+	 * @return int
+	 */
+	public static function max_age(): int {
+		$age = apply_filters( 'bwx_forge_client_cache_max_age', self::MAX_AGE );
+
+		return is_int( $age ) && $age > 0 ? $age : self::MAX_AGE;
+	}
+
+	/**
 	 * Takes a copy saved before #712 out of what WordPress loads on every page,
 	 * once, without touching what it holds. Saving with autoload off only
 	 * changes the setting when the copy itself changes, so a site that rarely
@@ -220,7 +236,7 @@ final class Cache {
 	 * @return bool
 	 */
 	public static function is_expired( array $entry ): bool {
-		return self::age( $entry ) >= self::MAX_AGE;
+		return self::age( $entry ) >= self::max_age();
 	}
 
 	/**

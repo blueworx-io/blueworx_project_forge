@@ -53,6 +53,12 @@ function watch(page) {
     // Each look is short, and gives up rather than wait: a page that froze
     // while loading answers none of them.
     async describe(response) {
+      // No answer to this attempt: what the page shows is an earlier attempt's,
+      // and would read as this one's.
+      if (!response) {
+        return [`no answer for ${page.url()}`, ...seen.slice(-8)].join('\n');
+      }
+
       const body = (await within(2000, page.locator('body').innerText({ timeout: 2000 }), '')).replace(/\s+/g, ' ').trim();
       const title = await within(2000, page.title(), '');
 
@@ -116,6 +122,11 @@ export async function openApp(page, path = '/blueworx-forge/', { firstWait = FIR
   // page to reload.
   startAgain();
   got.response = undefined;
+
+  // A page that failed to load is replaced by the browser's own error page, and
+  // going straight to the address again can collide with that. Leave it first.
+  await page.goto('about:blank').catch(() => undefined);
+  await page.waitForURL('about:blank', { timeout: 3000 }).catch(() => undefined);
 
   try {
     await attempt(page, path, secondWait, got);

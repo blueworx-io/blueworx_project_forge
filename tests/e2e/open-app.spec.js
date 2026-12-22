@@ -8,7 +8,8 @@ import { openApp } from './helpers/open-app.js';
 
 const APP = '<html><head><title>Forge</title></head><body><div data-testid="bwx-forge-ready">Forge</div></body></html>';
 const ERROR_PAGE = '<html><head><title>Error</title></head><body><p>The database is busy.</p></body></html>';
-const NOTE = 'the app did not load the first time';
+const SECOND_ERROR_PAGE = '<html><head><title>Error again</title></head><body><p>The cache is cold.</p></body></html>';
+const NOTE ='the app did not load the first time';
 const WAITS = { firstWait: 2000, secondWait: 5000 };
 
 /** Serves the app page from the answers given, in turn; the last one repeats. */
@@ -67,7 +68,27 @@ test('a page that loads is asked for once, and nothing is written down', async (
 });
 
 test('a page that never loads still fails, and says what both answers were', async ({ page }) => {
-  await serve(page, ERROR_PAGE);
+  await serve(page, ERROR_PAGE, SECOND_ERROR_PAGE);
 
-  await expect(openApp(page, '/blueworx-forge/', WAITS)).rejects.toThrow(/even asked for twice[\s\S]*The database is busy\./);
+  await expect(openApp(page, '/blueworx-forge/', WAITS)).rejects.toThrow(
+    /even asked for twice[\s\S]*The first time:[\s\S]*The database is busy\.[\s\S]*The second time:[\s\S]*The cache is cold\./
+  );
+});
+
+test('a retry that gets no answer is not shown the first page', async ({ page }) => {
+  await serve(page, ERROR_PAGE, 'reset');
+
+  const failure = await openApp(page, '/blueworx-forge/', WAITS).then(
+    () => null,
+    (error) => String(error.message)
+  );
+
+  expect(failure).toContain('The first time:');
+  expect(failure).toContain('The database is busy.');
+
+  // What follows "The second time:" is about the second attempt alone.
+  const second = failure.slice(failure.indexOf('The second time:'));
+
+  expect(second).toContain('no answer');
+  expect(second).not.toContain('The database is busy.');
 });

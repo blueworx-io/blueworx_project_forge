@@ -64,6 +64,21 @@ final class Notifications {
 	public const PAGE_LOAD_GAP = 60;
 
 	/**
+	 * The gap between page-load runs, in seconds.
+	 *
+	 * Sixty unless a filter says otherwise. As with the cache's age, the filter
+	 * is for the test sites; the plugin never changes it, and a value that is
+	 * not a whole number of seconds above zero is ignored.
+	 *
+	 * @return int
+	 */
+	public static function page_load_gap(): int {
+		$gap = apply_filters( 'bwx_forge_client_notifications_gap', self::PAGE_LOAD_GAP );
+
+		return is_int( $gap ) && $gap > 0 ? $gap : self::PAGE_LOAD_GAP;
+	}
+
+	/**
 	 * Option holding when a page load last triggered a run.
 	 */
 	public const OPTION_LAST_RUN = 'bwx_forge_client_notifications_run';
@@ -103,7 +118,7 @@ final class Notifications {
 	public static function maybe_run(): void {
 		$last = (int) get_option( self::OPTION_LAST_RUN, 0 );
 
-		if ( time() - $last < self::PAGE_LOAD_GAP ) {
+		if ( time() - $last < self::page_load_gap() ) {
 			return;
 		}
 
