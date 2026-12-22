@@ -209,9 +209,9 @@ test.describe('a client working through their checklist', () => {
 
     expect(returned.status(), await returned.text()).toBe(200);
 
-    // The client site holds its copy for a minute (Cache::MAX_AGE), and the
-    // studio's decision happened outside it, so this waits the window out
-    // rather than forcing a refresh. Slower, but it is the real path a client
+    // The client site holds its copy for a minute (Cache::MAX_AGE; two seconds
+    // on these test sites), and the studio's decision happened outside it, so
+    // this waits the window out rather than forcing a refresh. Slower, but it is the real path a client
     // takes — nobody clicks anything to be told their step came back.
     //
     // count() rather than textContent(): a locator that matches nothing makes
@@ -224,7 +224,7 @@ test.describe('a client working through their checklist', () => {
 
           return page.locator('[data-testid="bwx-checklist-feedback"]').count();
         },
-        { timeout: 120000, intervals: [5000] }
+        { timeout: 120000, intervals: [1000] }
       )
       .toBeGreaterThan(0);
 
