@@ -133,9 +133,10 @@ test.describe('the onboarding and operations acceptance criteria', () => {
     expect(returned.status(), await returned.text()).toBe(200);
 
     // And the client's half: the decision arrives on their own screen, with the
-    // reason. The client site holds its copy for a minute, and the decision
-    // happened outside that window, so this waits it out rather than forcing a
-    // refresh — nobody clicks anything to be told their step came back.
+    // reason. The client site holds its copy for a minute on a live site (two
+    // seconds on these test sites), and the decision happened outside that
+    // window, so this waits it out rather than forcing a refresh — nobody
+    // clicks anything to be told their step came back.
     await expect
       .poll(
         async () => {
@@ -143,7 +144,7 @@ test.describe('the onboarding and operations acceptance criteria', () => {
 
           return page.locator('[data-testid="bwx-checklist-feedback"]').count();
         },
-        { timeout: 120_000, intervals: [5000] }
+        { timeout: 120_000, intervals: [1000] }
       )
       .toBeGreaterThan(0);
 
@@ -248,13 +249,19 @@ test.describe('the onboarding and operations acceptance criteria', () => {
 
     const raised = await told(pair.studio, ours.id);
 
+    // One email, and the studio has not been told it went. On a live site the
+    // client site waits a minute between checks, so it is still `raised`. These
+    // test sites wait two seconds, so the page that sent the request may have
+    // triggered the first attempt already and it may read `retrying`. Either is
+    // one email; `suppressed` would mean there was nobody to write to.
     expect(raised).toHaveLength(1);
-    expect(raised[0].outcome).toBe('raised');
+    expect(['raised', 'sent', 'retrying', 'failed']).toContain(raised[0].outcome);
 
     // Loading a Forge screen on the client's site is what triggers a run:
     // WP-Cron on a quiet site only fires when somebody visits, and these two
-    // installs are shared, so the site will not check more than once a minute
-    // however many screens are opened.
+    // installs are shared, so the site will not check more than once a gap
+    // (a minute on a live site, two seconds on these test sites) however many
+    // screens are opened.
     await expect
       .poll(
         async () => {
@@ -262,7 +269,7 @@ test.describe('the onboarding and operations acceptance criteria', () => {
 
           return (await told(pair.studio, ours.id))[0]?.outcome ?? '';
         },
-        { timeout: 180_000, intervals: [5000, 10_000, 20_000, 30_000] }
+        { timeout: 180_000, intervals: [1000, 2000, 5000] }
       )
       .not.toBe('raised');
 

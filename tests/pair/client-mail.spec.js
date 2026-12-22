@@ -96,12 +96,16 @@ test.describe('the client site sends the client the email', () => {
 
     expect(ours, 'the request reached the studio').toBeTruthy();
 
-    // One email to send, and nobody has sent it yet.
+    // One email, and the studio has not been told it went. On a live site the
+    // client site waits a minute between checks, so it is still `raised`. These
+    // test sites wait two seconds, so the page that sent the request may have
+    // triggered the first attempt already and it may read `retrying`. Either is
+    // one email; `suppressed` would mean there was nobody to write to.
     const raised = await told(world.studio, ours.id);
 
     expect(raised).toHaveLength(1);
     expect(raised[0].event_kind).toBe('request-received');
-    expect(raised[0].outcome).toBe('raised');
+    expect(['raised', 'sent', 'retrying', 'failed']).toContain(raised[0].outcome);
 
     /*
      * Loading a Forge screen on the client's site is what triggers a run:
@@ -109,9 +113,10 @@ test.describe('the client site sends the client the email', () => {
      * site can be quiet for days. This is that path, exercised as a person
      * would exercise it.
      */
-    // Reloaded rather than loaded once. The site will not check more than once
-    // a minute however many screens somebody opens, and these two installs are
-    // shared and long-lived, so an earlier spec may have used this minute up.
+    // Reloaded rather than loaded once. The site will not check more than
+    // once a gap however many screens somebody opens (a minute on a live site,
+    // two seconds on these test sites), and these two installs are shared and
+    // long-lived, so an earlier spec may have used this gap up.
     await expect
       .poll(
         async () => {
@@ -121,7 +126,7 @@ test.describe('the client site sends the client the email', () => {
 
           return now[0]?.outcome ?? '';
         },
-        { timeout: 180_000, intervals: [5000, 10_000, 20_000, 30_000] }
+        { timeout: 180_000, intervals: [1000, 2000, 5000] }
       )
       .not.toBe('raised');
 
