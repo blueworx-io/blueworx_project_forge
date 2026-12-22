@@ -121,21 +121,25 @@ test('the real suite is split to within a minute of the average', () => {
   }
 });
 
-test('spans gives each test the time since the last one on its worker ended, so setup between them is counted', () => {
+test('spans gives each test the time until the next one starts, so setup and cleanup belong to the spec that ran them', () => {
+  const at = (file, workerIndex, start, duration) => ({ file, tests: [{ results: [{ workerIndex, startTime: `2026-01-01T00:${start}Z`, duration }] }] });
   const report = {
+    stats: { startTime: '2026-01-01T00:00:00.000Z', duration: 100_000 },
     suites: [{
       specs: [],
       suites: [{
         specs: [
-          { file: 'x.spec.js', tests: [{ results: [{ workerIndex: 0, startTime: '2026-01-01T00:00:10.000Z', duration: 5000 }] }] },
-          { file: 'x.spec.js', tests: [{ results: [{ workerIndex: 0, startTime: '2026-01-01T00:00:20.000Z', duration: 10000 }] }] },
-          { file: 'y.spec.js', tests: [{ results: [{ workerIndex: 0, startTime: '2026-01-01T00:01:00.000Z', duration: 2500 }] }] },
+          at('x.spec.js', 0, '00:10.000', 5000),
+          at('x.spec.js', 0, '00:20.000', 10_000),
+          // A test that never reached a worker has no real start.
+          at('skipped.spec.js', -1, '00:30.000', 0),
+          at('y.spec.js', 0, '01:00.000', 2500),
         ],
       }],
     }],
   };
 
-  // x: 5 s, then 15 s (its 10 s test, and the 5 s before it started). y began
-  // 30 s after x ended: its own 2.5 s and the 30 s of setup before it.
-  assert.deepEqual([...spans(report)], [['x.spec.js', 20], ['y.spec.js', 32.5]]);
+  // x: 10 s until its second test, then 40 s until y starts (its own 10 s and
+  // 30 s of cleanup). y: from its start to the end of the run, at 100 s.
+  assert.deepEqual([...spans(report)], [['x.spec.js', 50], ['y.spec.js', 40]]);
 });

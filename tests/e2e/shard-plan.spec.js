@@ -17,7 +17,7 @@ const RUNNERS = 6;
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 
-/** The tests runner `current` of `RUNNERS` would run (all of them, for none), by spec file and by name. */
+/** The tests runner `current` of `RUNNERS` would run (all of them, for none), by spec file and by Playwright's own id. */
 function listed(current) {
   // This spec may itself be running inside a runner, where the slice sizes are
   // already set for the environment of the run; the listing sets its own.
@@ -41,7 +41,7 @@ function listed(current) {
   const visit = (node) => {
     for (const one of node.specs ?? []) {
       per.set(one.file, (per.get(one.file) ?? 0) + one.tests.length);
-      ids.push(`${one.file}:${one.line}:${one.column}:${one.title}`);
+      ids.push(one.id);
     }
 
     node.suites?.forEach(visit);

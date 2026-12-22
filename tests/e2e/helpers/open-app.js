@@ -60,11 +60,13 @@ export async function openApp(page, path = '/blueworx-forge/', { firstWait = FIR
   let response;
   let failure;
 
-  // The page's own answer is inside the first wait too: a server that resets
+  // Only until the page starts to arrive ('commit'), not until every image and
+  // font has: the app is ready when its marker is, and a stalled asset must
+  // not count against it. The page's own answer is inside the first wait too: a server that resets
   // the connection or never answers is the same as one that answers with
   // something that is not the app.
   try {
-    response = await page.goto(path, { timeout: firstWait });
+    response = await page.goto(path, { waitUntil: 'commit', timeout: firstWait });
     await expect(ready).toBeVisible({ timeout: firstWait });
 
     return;
@@ -80,6 +82,6 @@ export async function openApp(page, path = '/blueworx-forge/', { firstWait = FIR
 
   // Asked for afresh, not reloaded: after a failed navigation there may be no
   // page to reload.
-  await page.goto(path, { timeout: secondWait });
+  await page.goto(path, { waitUntil: 'commit', timeout: secondWait });
   await expect(ready, `the app did not load, even asked for twice. The first time:\n${first}`).toBeVisible({ timeout: secondWait });
 }

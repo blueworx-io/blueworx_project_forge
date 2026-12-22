@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
-## [2.241.1] - 2026-12-22
+## [2.241.2] - 2026-12-22
 
 ### Changed
 
@@ -17,6 +17,12 @@ commits and pull requests.
 ### Fixed
 
 - The Availability screen tests no longer wait a full minute for the app and then run the whole file again when the page is slow to come. They wait 30 seconds, ask for the page once more, and write down what the page showed and which requests failed, so a page that really cannot load still fails, and says why. The cause of the page not loading could not be reproduced here (the local test site answers one request at a time, where CI's answers four), so what the tests record on the next occurrence is what will find it (#749).
+
+## [2.241.1] - 2026-12-22
+
+### Changed
+
+- The two-site test suite can now be run in two halves. Setting `PAIR_SHARD` to `1/2` or `2/2` makes a run take only that half of the spec files (79 and 78 of the 157 tests), so CI can run the halves on two runners at once, each with its own studio and client site. A value it cannot read stops the run rather than running everything, and a half that runs no tests still fails. Without it the whole suite runs, as before. The workflow change that uses this is still to be made (#748).
 
 ## [2.241.0] - 2026-12-21
 

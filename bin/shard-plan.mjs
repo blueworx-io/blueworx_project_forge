@@ -222,25 +222,35 @@ export function summary(specs, runners) {
 /**
  * How long each spec took, in seconds, from a Playwright JSON report.
  *
- * The report has no times for `beforeAll` and `afterAll` (they are not in a
- * test's duration, and the report lists no hook steps), and for a spec that
- * signs in and makes its site once, that is most of its time. So each test is
- * given the time since the one before it on the same worker ended: its own
- * duration, plus whatever ran between the two (the spec's `beforeAll`, a new
- * worker starting). A spec's `afterAll` lands on whatever runs next, which is
- * a small error beside the setup it is not missing.
+ * The report has no times for `beforeAll` and `afterAll`, and for a spec that
+ * signs in and makes its site once, that is most of its time. But a test's
+ * start is stamped before its spec's `beforeAll` runs, and the next test on the
+ * worker starts only after the previous spec's `afterAll`. So each test is
+ * given the time from its own start to the next start on its worker: its
+ * duration, its spec's setup before it, and its spec's cleanup after it. The
+ * last test on a worker runs to the end of the run, so the last spec's cleanup
+ * is counted too.
+ *
+ * Tests that never reached a worker (skipped, worker -1) did no work and have no
+ * real start, so they are left out.
  */
 export function spans(report) {
-  const results = [];
+  const byWorker = new Map();
 
   const visit = (suite) => {
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests ?? []) {
         // Every attempt: a retry is time the runner really spent.
         for (const result of test.results ?? []) {
+          const worker = result.workerIndex ?? 0;
+
+          if (worker < 0) {
+            continue;
+          }
+
           const start = Date.parse(result.startTime);
 
-          results.push({ file: spec.file, worker: result.workerIndex ?? 0, start, end: start + result.duration });
+          byWorker.set(worker, [...(byWorker.get(worker) ?? []), { file: spec.file, start, end: start + result.duration }]);
         }
       }
     }
@@ -254,14 +264,19 @@ export function spans(report) {
     visit(suite);
   }
 
+  // When the run ended, if the report says: where the last spec's cleanup stops.
+  const runEnd = report.stats?.startTime ? Date.parse(report.stats.startTime) + (report.stats.duration ?? 0) : 0;
   const found = new Map();
-  const endedAt = new Map();
 
-  for (const result of results.sort((a, b) => a.start - b.start)) {
-    const since = Math.min(endedAt.get(result.worker) ?? result.start, result.start);
+  for (const results of byWorker.values()) {
+    results.sort((a, b) => a.start - b.start);
 
-    found.set(result.file, (found.get(result.file) ?? 0) + (result.end - since));
-    endedAt.set(result.worker, result.end);
+    results.forEach((result, i) => {
+      const next = results[i + 1];
+      const until = next ? next.start : Math.max(result.end, runEnd);
+
+      found.set(result.file, (found.get(result.file) ?? 0) + Math.max(until, result.end) - result.start);
+    });
   }
 
   return new Map([...found].map(([file, ms]) => [file, Math.round(ms / 100) / 10]));
