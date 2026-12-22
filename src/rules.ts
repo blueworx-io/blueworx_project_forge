@@ -710,6 +710,18 @@ export const RULES: RuleSection[] = [
         what: 'From a site\'s Support screen, Export CSV downloads a statement of the client\'s hours for a date range: hours added and hours used, one line per task or meeting, opening and closing balances, and the hours held for work in progress. Every sheet ends with the total hours used. Pick a project or release to get only the work under it; meetings, top-ups and adjustments are then left off. Holds are never on the sheet.',
         why: 'A client asking where their hours went needs something they can open and keep, and it has to add up to what the screen shows.',
       },
+      {
+        what: 'A package can be linked to the SureCart product or price it is sold as, and a site\'s support to the SureCart subscription paying for it. When the client moves plan in SureCart, Forge follows on the day SureCart applied it, with nothing to approve: the year\'s hours become the months already used at the old plan\'s hours plus the months left at the new plan\'s, the term dates stay as they were, the new package name shows on the period, and the ledger and the client\'s hours page each get a line saying why, such as "Moved from Growth to Launch on 4 Dec. Hours adjusted from 140 to 71 for this year." A renewal in SureCart starts the next term with the full year\'s hours, and a subscription that SureCart ends ends the cover.',
+        why: 'Hours used to be corrected by hand when a client changed plan, which was slow and easy to get wrong.',
+      },
+      {
+        what: 'If a move to a smaller package would take the balance below zero, the balance is held at zero and the extra hours used are shown as an amount to settle, at the new package\'s hourly rate. They never carry into the new plan. A client who cancels having used more hours than they paid for settles nothing.',
+        why: 'The client pays for the hours they used, once, and starts the new plan clean.',
+      },
+      {
+        what: 'Support has a six-month minimum term, counted from the original start date. A change of package, a renewal or a suspension does not restart it. Cancelling before it ends is refused in Forge with the date it opens, and a cancellation that arrives from SureCart early is written down and the cover carries on; the client\'s hours page says the same.',
+        why: 'Clients are given their whole year of hours up front, so the studio is only covered if they stay for at least six months.',
+      },
     ],
   },
   {

@@ -21,12 +21,23 @@ test.describe.configure({ mode: 'serial' });
 
 let admin;
 let site;
+let longStanding;
 let pkg;
 
 test.beforeAll(async ({ browser, baseURL }) => {
   admin = await signedIn(browser, baseURL, ADMIN_USER, ADMIN_PASS);
   ({ site } = await makeSite(admin.api, 'Support app', RUN_ID));
   pkg = await makePackage(admin.api, `Support app ${RUN_ID}`, { hours: HOURS, price: 1000 });
+
+  // On a package since before the six-month minimum term (#687), which holds
+  // a cancel back — this run's own site is only days old. Made here so the
+  // client picker has it when each test opens the screen.
+  ({ site: longStanding } = await makeSite(admin.api, 'Support app long standing', RUN_ID));
+  const assigned = await admin.api.post(`/client-sites/${longStanding.id}/support`, {
+    package_version: pkg.current.id,
+    starts_on: new Date(Date.now() - 200 * 86400000).toISOString().slice(0, 10),
+  });
+  expect(assigned.status(), await assigned.text()).toBe(200);
 });
 
 test.afterAll(async () => {
@@ -165,7 +176,10 @@ test('suspending stops the hours being spent, and resuming starts them again', a
 });
 
 test('cancelling ends the period, freezes the hours, and offers a package again', async ({ page }) => {
-  await onSite(page);
+  const picker = page.getByTestId('bwx-client-choice');
+  await expect(picker).toBeEnabled({ timeout: 30_000 });
+  await picker.selectOption(longStanding.id);
+  await expect(page.getByTestId('bwx-support-state')).toBeVisible({ timeout: 30_000 });
 
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByTestId('bwx-support-cancel').click();
@@ -173,18 +187,18 @@ test('cancelling ends the period, freezes the hours, and offers a package again'
   // Cancelled is why the period ended; the site's own position is lapsed.
   await expect(page.getByTestId('bwx-support-state')).toHaveAttribute('data-state', 'lapsed');
   await expect(page.getByTestId('bwx-support-state')).toContainText('Lapsed');
-  await expect(page.getByTestId('bwx-support-balance')).toHaveAttribute('data-balance', String(HOURS + 3));
+  await expect(page.getByTestId('bwx-support-balance')).toHaveAttribute('data-balance', String(HOURS));
   await expect(page.getByTestId('bwx-support-assign')).toHaveText('Assign a package');
   await expect(page.getByTestId('bwx-support-cancel')).toHaveCount(0);
-  // Assign, suspend and resume each opened a period; the last one is the
-  // one cancel closed, and the table says why it ended.
+  // The one period is the one cancel closed, and the table says why it ended.
   const periods = page.getByTestId('bwx-support-periods').locator('tbody tr');
-  await expect(periods).toHaveCount(3);
+  await expect(periods).toHaveCount(1);
   await expect(periods.filter({ hasText: 'cancelled' })).toHaveCount(1);
 });
 
 test('a link with the screen and site in the hash lands on them', async ({ page }) => {
-  await page.goto(`/blueworx-forge/#screen=support&site=${site.id}`);
+  // The site the cancel test lapsed.
+  await page.goto(`/blueworx-forge/#screen=support&site=${longStanding.id}`);
   // The beforeEach already opened the app without a hash, so this is a
   // same-document fragment change, not a real navigation; a link from
   // outside always arrives as a fresh load, so force one to match that.
@@ -192,7 +206,7 @@ test('a link with the screen and site in the hash lands on them', async ({ page 
 
   await expect(page.getByTestId('bwx-support')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('bwx-support-state')).toHaveAttribute('data-state', 'lapsed', { timeout: 30_000 });
-  await expect(page.getByTestId('bwx-client-choice')).toHaveValue(site.id);
+  await expect(page.getByTestId('bwx-client-choice')).toHaveValue(longStanding.id);
   // Read once and cleared, so a reload is a plain reload.
   expect(new URL(page.url()).hash).toBe('');
 });

@@ -276,6 +276,8 @@ function PackageForm( {
   const [ per, setPer ] = useState< 'year' | 'month' >( from?.hours_per ?? 'year' );
   const [ pricePer, setPricePer ] = useState< 'year' | 'month' >( from?.price_per ?? 'year' );
   const [ terms, setTerms ] = useState( from?.terms ?? '' );
+  const [ productId, setProductId ] = useState( revising?.surecart_product_id ?? '' );
+  const [ priceId, setPriceId ] = useState( revising?.surecart_price_id ?? '' );
 
   // What an hour would cost, worked out as it is typed: the whole term's
   // price over the whole term's hours, whichever unit each was typed in.
@@ -289,7 +291,7 @@ function PackageForm( {
     setBusy( true );
     setNotice( '' );
 
-    const body = { name, hours: Number( hours ) || 0, price: Number( price ) || 0, currency, validity_months: Number( months ) || 0, hours_per: per, price_per: pricePer, terms };
+    const body = { name, hours: Number( hours ) || 0, price: Number( price ) || 0, currency, validity_months: Number( months ) || 0, hours_per: per, price_per: pricePer, terms, surecart_product_id: productId.trim(), surecart_price_id: priceId.trim() };
 
     try {
       if ( revising ) {
@@ -371,6 +373,12 @@ function PackageForm( {
       </Field>
       <Field label="Runs for (months)">
         { ( id ) => <TextInput id={ id } type="number" min="1" max="120" step="1" inputMode="numeric" data-testid="bwx-packages-form-months" value={ months } onChange={ ( event ) => setMonths( event.target.value ) } /> }
+      </Field>
+      <Field label="SureCart product" help="Its id in SureCart, so a client moving to this plan there moves here too. Optional.">
+        { ( id ) => <TextInput id={ id } maxLength={ 64 } data-testid="bwx-packages-form-surecart-product" value={ productId } onChange={ ( event ) => setProductId( event.target.value ) } /> }
+      </Field>
+      <Field label="SureCart price" help="The price id, when one product has several prices. It wins over the product.">
+        { ( id ) => <TextInput id={ id } maxLength={ 64 } data-testid="bwx-packages-form-surecart-price" value={ priceId } onChange={ ( event ) => setPriceId( event.target.value ) } /> }
       </Field>
       <Field label="Terms">
         { ( id ) => <TextArea id={ id } rows={ 4 } maxLength={ 5000 } data-testid="bwx-packages-form-terms" value={ terms } onChange={ ( event ) => setTerms( event.target.value ) } /> }

@@ -47,8 +47,8 @@ final class Sales {
 		$payload = is_array( $read['payload'] ?? null ) ? $read['payload'] : array();
 
 		return array(
-			'ok'          => is_array( $payload['entitlement'] ?? null ),
-			'entitlement' => self::entitlement( $payload ),
+			'ok'           => is_array( $payload['entitlement'] ?? null ),
+			'entitlement'  => self::entitlement( $payload ),
 
 			/*
 			 * Null rather than nought when it has never been read. Nought is a
@@ -57,11 +57,16 @@ final class Sales {
 			 * second as the first would tell a client with forty hours that
 			 * they have none.
 			 */
-			'balance'     => array_key_exists( 'balance', $payload ) ? (float) $payload['balance'] : null,
-			'support'     => is_array( $payload['support'] ?? null ) ? $payload['support'] : array(),
-			'purchases'   => is_array( $payload['purchases'] ?? null ) ? $payload['purchases'] : array(),
-			'packages'    => is_array( $payload['packages'] ?? null ) ? $payload['packages'] : array(),
-			'sync'        => $read['sync'],
+			'balance'      => array_key_exists( 'balance', $payload ) ? (float) $payload['balance'] : null,
+			'support'      => is_array( $payload['support'] ?? null ) ? $payload['support'] : array(),
+			'purchases'    => is_array( $payload['purchases'] ?? null ) ? $payload['purchases'] : array(),
+
+			// #687. Moves between packages, each with its reason, and the
+			// minimum term. Both are the studio's words; an older studio sends neither.
+			'plan_changes' => is_array( $payload['plan_changes'] ?? null ) ? $payload['plan_changes'] : array(),
+			'minimum_term' => is_array( $payload['minimum_term'] ?? null ) ? $payload['minimum_term'] : array(),
+			'packages'     => is_array( $payload['packages'] ?? null ) ? $payload['packages'] : array(),
+			'sync'         => $read['sync'],
 		);
 	}
 

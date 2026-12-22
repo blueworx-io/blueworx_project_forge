@@ -46,7 +46,7 @@ final class SchemaTest extends TestCase {
 	public function test_both_tables_carry_the_common_columns(): void {
 		$definitions = Schema::definitions();
 
-		$this->assertCount( 44, $definitions );
+		$this->assertCount( 45, $definitions );
 
 		// The append-only tables are the exception, for the reason spelled out
 		// in the next test: nothing ever updates a row in them. The dependency
@@ -103,6 +103,13 @@ final class SchemaTest extends TestCase {
 			 * entries add up to.
 			 */
 			Schema::hour_ledger_table(),
+
+			/*
+			 * #687. A plan change is written once, as the ledger line beside it
+			 * is. Its unique event key is what stops a SureCart change being
+			 * applied twice, so there is nothing to version.
+			 */
+			Schema::plan_changes_table(),
 
 			/*
 			 * #153. A meeting's history, and the same rule: the occurrence row
@@ -201,7 +208,11 @@ final class SchemaTest extends TestCase {
 	public function test_github_tables_are_defined(): void {
 		$definitions = Schema::definitions();
 
-		$this->assertSame( 60, Schema::VERSION );
+		$this->assertSame( 61, Schema::VERSION );
+		// #687. The plan-change history, found by site and date, and one row per SureCart event.
+		$this->assertStringContainsString( 'UNIQUE KEY event_key (event_key)', $definitions[ Schema::plan_changes_table() ] );
+		$this->assertStringContainsString( 'surecart_ref varchar(100)', $definitions[ Schema::site_packages_table() ] );
+		$this->assertStringContainsString( 'surecart_price_id varchar(64)', $definitions[ Schema::packages_table() ] );
 		// #681. The outbox, found by what is due and by item.
 		$this->assertArrayHasKey( Schema::github_jobs_table(), $definitions );
 		$this->assertStringContainsString( 'KEY status_run (status, run_after)', $definitions[ Schema::github_jobs_table() ] );

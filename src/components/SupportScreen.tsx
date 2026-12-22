@@ -4,11 +4,12 @@ import { ledgerLines } from '../ledgerLines.mjs';
 import { csvText, fileName, statementRows } from '../hoursExport.mjs';
 import { downloadText } from '../download';
 import { LifeBuoy, Receipt } from 'lucide-react';
-import type { LedgerEntry, SupportAnswer, SupportExportAnswer, SupportOffer, SupportPeriod, SupportPreview, SupportState, SupportSummaryAnswer, SupportSummaryRow } from '../types';
+import type { LedgerEntry, PlanChangeRow, SupportAnswer, SupportExportAnswer, SupportOffer, SupportPeriod, SupportPreview, SupportState, SupportSummaryAnswer, SupportSummaryRow } from '../types';
 import { api, forgeData, isDenied, messageFor } from '../api';
 import { useLiveReload } from '../live';
 import { Button, DataView, EmptyState, Field, Modal, Panel, Select, Stat, Tag, TextArea, TextInput } from '../kit';
 import type { Column } from '../kit';
+import type { Subscription } from '../types';
 import { hoursLabel, priceLabel } from './PackagesScreen';
 import { ALL_SITES } from '../sites';
 import { useClientChoice } from '../ClientChoice';
@@ -293,6 +294,22 @@ export function SupportScreen() {
             </div>
           </Panel>
 
+          { admin && <SureCartLink key={ `${ siteId }:${ answer.surecart_ref ?? '' }` } siteId={ siteId } current={ answer.surecart_ref ?? '' } covered={ Boolean( covered ) } disabled={ busy } onSaved={ landed } /> }
+
+          { answer.minimum_term?.started_on && (
+            <p className="bwx-hint" data-testid="bwx-support-minimum-term">
+              { answer.minimum_term.can_cancel
+                ? `The six-month minimum term, from ${ answer.minimum_term.started_on }, has passed.`
+                : answer.minimum_term.reason }
+            </p>
+          ) }
+
+          { ( answer.plan_changes ?? [] ).length > 0 && (
+            <Panel title="Changes of plan" flush>
+              <PlanChanges changes={ answer.plan_changes ?? [] } />
+            </Panel>
+          ) }
+
           <Panel title="Every period" flush>
             <DataView< SupportPeriod >
               bare
@@ -335,6 +352,87 @@ export function SupportScreen() {
         </>
       ) }
     </div>
+  );
+}
+
+/** #687. Each change of plan and what it did to the year's hours, newest first. */
+function PlanChanges( { changes }: { changes: PlanChangeRow[] } ) {
+  return (
+    <ul className="bwx-plan-changes" data-testid="bwx-support-plan-changes">
+      { changes.map( ( change ) => (
+        <li key={ change.id } data-testid="bwx-support-plan-change" data-kind={ change.kind }>
+          <span className="fk-mono">{ change.effective_on }</span> { change.reason }
+          { change.settle_hours > 0 && undefined !== change.settle_amount && undefined !== change.currency && (
+            <strong data-testid="bwx-support-plan-settle">{ ` To settle: ${ priceLabel( change.settle_amount, change.currency ) } for ${ hoursLabel( change.settle_hours ) } used beyond the new total.` }</strong>
+          ) }
+        </li>
+      ) ) }
+    </ul>
+  );
+}
+
+/**
+ * #687. Which SureCart subscription pays for the site's support. Once it is
+ * linked, a change of plan in SureCart changes the hours here by itself.
+ */
+function SureCartLink( { siteId, current, covered, disabled, onSaved }: { siteId: string; current: string; covered: boolean; disabled: boolean; onSaved: Saved } ) {
+  const [ subscriptions, setSubscriptions ] = useState< Subscription[] >( [] );
+  const [ chosen, setChosen ] = useState( current );
+  const [ notice, setNotice ] = useState< Said >( NOTHING_SAID );
+
+  useEffect( () => {
+    let live = true;
+
+    api< { subscriptions: Subscription[] } >( '/subscriptions' )
+      .then( ( answer ) => live && setSubscriptions( answer.subscriptions ) )
+      .catch( () => undefined );
+
+    return () => {
+      live = false;
+    };
+  }, [] );
+
+  // Shown for lapsed support too when a link is still saved, so it can be cleared.
+  if ( ! covered && ! current ) {
+    return null;
+  }
+
+  async function save() {
+    setNotice( NOTHING_SAID );
+
+    try {
+      onSaved( await api< SupportAnswer >( `/client-sites/${ siteId }/support/surecart`, { method: 'POST', body: { subscription: chosen } } ), chosen ? 'Linked to SureCart.' : 'Unlinked from SureCart.' );
+    } catch ( error ) {
+      setNotice( failed( messageFor( error, 'That could not be linked.' ) ) );
+    }
+  }
+
+  return (
+    <Panel title="SureCart subscription">
+      <Notice said={ notice } />
+      <Field label="Paid for by" help="A change of plan in SureCart then changes this site's hours by itself.">
+        { ( id ) => (
+          <Select
+            id={ id }
+            data-testid="bwx-support-surecart"
+            value={ chosen }
+            options={ [
+              { value: '', label: 'Not linked' },
+              // A subscription SureCart has ended is not in the active list, but the
+              // link is still saved, and must be shown so it can be kept or cleared.
+              ...( current && ! subscriptions.some( ( one ) => `${ one.connection_id }:${ one.external_id }` === current )
+                ? [ { value: current, label: 'Linked subscription (no longer active in SureCart)' } ]
+                : [] ),
+              ...subscriptions.map( ( one ) => ( { value: `${ one.connection_id }:${ one.external_id }`, label: `${ one.customer_name } — ${ one.product_name }` } ) ),
+            ] }
+            onChange={ ( event ) => setChosen( event.target.value ) }
+          />
+        ) }
+      </Field>
+      <Button size="sm" variant="secondary" data-testid="bwx-support-surecart-save" disabled={ disabled || chosen === current } onClick={ () => void save() }>
+        Save
+      </Button>
+    </Panel>
   );
 }
 

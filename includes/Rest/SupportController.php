@@ -11,6 +11,8 @@ namespace Blueworx\Forge\Rest;
 
 use Blueworx\Forge\Commerce\Assignments;
 use Blueworx\Forge\Commerce\Ledger;
+use Blueworx\Forge\Commerce\MinimumTerm;
+use Blueworx\Forge\Commerce\PlanChanges;
 use Blueworx\Forge\Commerce\Packages;
 use Blueworx\Forge\Commerce\ProRata;
 use Blueworx\Forge\Commerce\Sales;
@@ -82,6 +84,7 @@ final class SupportController {
 			array( 'POST', '/suspend', 'suspend' ),
 			array( 'POST', '/resume', 'resume' ),
 			array( 'POST', '/cancel', 'cancel' ),
+			array( 'POST', '/surecart', 'link' ),
 		);
 
 		foreach ( $routes as list( $method, $path, $callback ) ) {
@@ -336,6 +339,10 @@ final class SupportController {
 			'package_version_id' => (string) $version['id'],
 			'starts_on'          => $from,
 			'note'               => sanitize_text_field( (string) ( $body['note'] ?? '' ) ),
+
+			// #687. Changing the package by hand leaves the site paid for by
+			// the same SureCart subscription.
+			'surecart_ref'       => self::linked_ref( (string) $site['id'] ),
 		);
 
 		/*
@@ -472,7 +479,13 @@ final class SupportController {
 			return Boundary::absent( 'client_site' );
 		}
 
-		$body    = (array) $request->get_json_params();
+		$body = (array) $request->get_json_params();
+		$bad  = self::bad_date( $body );
+
+		if ( null !== $bad ) {
+			return $bad;
+		}
+
 		$stopped = Assignments::suspend(
 			(string) $site['id'],
 			self::from( $body ),
@@ -500,6 +513,12 @@ final class SupportController {
 		}
 
 		$body = (array) $request->get_json_params();
+		$bad  = self::bad_date( $body );
+
+		if ( null !== $bad ) {
+			return $bad;
+		}
+
 		$back = Assignments::resume( (string) $site['id'], self::from( $body ), get_current_user_id() );
 
 		return null === $back ? self::refused() : rest_ensure_response( self::answer( $site ) );
@@ -522,9 +541,55 @@ final class SupportController {
 		}
 
 		$body = (array) $request->get_json_params();
-		$done = Assignments::cancel( (string) $site['id'], self::from( $body ), get_current_user_id(), Support::CANCELLED );
+		$bad  = self::bad_date( $body );
+
+		// A date that does not parse as one must not slip past the minimum
+		// term below and then be read by the write as something earlier.
+		if ( null !== $bad ) {
+			return $bad;
+		}
+
+		$from    = self::from( $body );
+		$started = MinimumTerm::started_on( Assignments::for_site( (string) $site['id'] ) );
+
+		// #687. Clients get the year's hours up front, so there is no cancelling
+		// inside the first six months — said here, and said why.
+		if ( MinimumTerm::blocks( $started, $from ) ) {
+			return Errors::rest( 'minimum_term', MinimumTerm::reason( $started ), 409 );
+		}
+
+		$done = Assignments::cancel( (string) $site['id'], $from, get_current_user_id(), Support::CANCELLED );
 
 		return $done ? rest_ensure_response( self::answer( $site ) ) : self::refused();
+	}
+
+	/**
+	 * Says which SureCart subscription pays for the site's running period, so
+	 * a change of plan in SureCart changes its hours (#687). An empty one
+	 * unlinks it.
+	 *
+	 * Idempotent by nature, so it carries no retry key.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function link( WP_REST_Request $request ) {
+		$site = ClientSites::get( (string) $request['site_id'] );
+
+		if ( null === $site ) {
+			return Boundary::absent( 'client_site' );
+		}
+
+		$body = (array) $request->get_json_params();
+		$ref  = sanitize_text_field( (string) ( $body['subscription'] ?? '' ) );
+		$user = '' === $ref ? '' : Assignments::site_for_ref( $ref );
+
+		// One subscription pays for one site; moving it is unlinking it first.
+		if ( '' !== $user && (string) $site['id'] !== $user ) {
+			return Errors::rest( 'subscription_in_use', __( 'That subscription already pays for another site. Unlink it there first.', 'blueworx-forge' ), 409 );
+		}
+
+		return Assignments::link( (string) $site['id'], $ref ) ? rest_ensure_response( self::answer( $site ) ) : self::refused();
 	}
 
 	/**
@@ -603,6 +668,25 @@ final class SupportController {
 	}
 
 	/* ------------------------------------------------------------ private */
+
+	/**
+	 * The refusal for a date that is not a real YYYY-MM-DD, or null when it is
+	 * one or none was sent.
+	 *
+	 * @param array<string, mixed> $body The request body.
+	 * @return \WP_Error|null
+	 */
+	private static function bad_date( array $body ): ?\WP_Error {
+		$from = sanitize_text_field( (string) ( $body['from'] ?? '' ) );
+
+		if ( '' === $from ) {
+			return null;
+		}
+
+		$real = 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $from, $m ) && checkdate( (int) $m[2], (int) $m[3], (int) $m[1] );
+
+		return $real ? null : Errors::rest( 'invalid_date', __( 'Give the date as YYYY-MM-DD.', 'blueworx-forge' ), 400 );
+	}
 
 	/**
 	 * The date an action takes effect from, defaulting to today — as the
@@ -711,23 +795,78 @@ final class SupportController {
 		$state  = (string) $answer['state'];
 
 		return array(
-			'ok'       => true,
-			'site'     => array(
+			'ok'           => true,
+			'site'         => array(
 				'id'        => $id,
 				'name'      => (string) $site['name'],
 				'client_id' => (string) $site['client_id'],
 			),
-			'position' => array(
+			'position'     => array(
 				'state'         => $state,
 				'label'         => Support::label( $state ),
 				'may_use_hours' => (bool) $answer['may_use_hours'],
 				'covered_until' => '' !== (string) $answer['ends_on'] ? (string) $answer['ends_on'] : null,
 				'balance'       => Ledger::balance( $id ),
 			),
-			'periods'  => array_map( array( self::class, 'period' ), Assignments::for_site( $id ) ),
-			'ledger'   => array_map( array( self::class, 'entry' ), Ledger::for_site( $id ) ),
+			'periods'      => array_map( array( self::class, 'period' ), Assignments::for_site( $id ) ),
+
+			// #687. What each move between packages did to the hours, and the
+			// minimum term a cancel is held against.
+			'plan_changes' => self::plan_changes( $id ),
+			'surecart_ref' => self::linked_ref( $id ),
+			'minimum_term' => self::minimum_term( $id, $today ),
+			'ledger'       => array_map( array( self::class, 'entry' ), Ledger::for_site( $id ) ),
 			// #406. What is sold, and for what, is the administrator's.
-			'packages' => Permissions::manage() ? self::packages() : array(),
+			'packages'     => Permissions::manage() ? self::packages() : array(),
+		);
+	}
+
+	/**
+	 * The SureCart subscription paying for a site now: the link on its running
+	 * period or, with none running, on its last one.
+	 *
+	 * @param string $site_id The site.
+	 * @return string '' when it is not linked.
+	 */
+	public static function linked_ref( string $site_id ): string {
+		return Assignments::link_of( Assignments::for_site( $site_id ) );
+	}
+
+	/**
+	 * A site's plan changes as the caller may see them: what they cost is the
+	 * administrator's, like every other price here (#406), so anybody else
+	 * gets the hours and the reason, which carries none.
+	 *
+	 * @param string $site_id The site.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function plan_changes( string $site_id ): array {
+		$changes = PlanChanges::for_site( $site_id );
+
+		if ( ! Permissions::manage() ) {
+			foreach ( $changes as $at => $change ) {
+				unset( $changes[ $at ]['settle_amount'], $changes[ $at ]['currency'] );
+			}
+		}
+
+		return $changes;
+	}
+
+	/**
+	 * Where a site stands against the six-month minimum term.
+	 *
+	 * @param string $site_id The site.
+	 * @param string $today   YYYY-MM-DD.
+	 * @return array<string, mixed>
+	 */
+	public static function minimum_term( string $site_id, string $today ): array {
+		$started = MinimumTerm::started_on( Assignments::for_site( $site_id ) );
+
+		return array(
+			'started_on'   => '' === $started ? null : $started,
+			'allowed_from' => '' === $started ? null : MinimumTerm::allowed_from( $started ),
+			'can_cancel'   => ! MinimumTerm::blocks( $started, $today ),
+			'reason'       => '' === $started ? '' : MinimumTerm::reason( $started ),
 		);
 	}
 

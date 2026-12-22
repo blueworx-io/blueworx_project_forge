@@ -238,20 +238,38 @@ test('resuming a site that is not suspended is refused', async () => {
   expect((await wrote.json()).code).toBe('bwx_forge_support_refused');
 });
 
+// A site on a package since before the six-month minimum term (#687), which
+// holds a cancel back, so these two can cancel it.
+let longStanding;
+
 test('cancelling ends the cover for good; the site reads as lapsed and its hours are frozen', async () => {
-  const wrote = await api.post(`/client-sites/${site.id}/support/cancel`, {});
+  longStanding = (await makeSite(api, 'Long standing', `${RUN_ID}-l`)).site;
+  const assigned = await api.post(`/client-sites/${longStanding.id}/support`, { package_version: pkg.current.id, starts_on: daysOn(-200) });
+  expect(assigned.status(), await assigned.text()).toBe(200);
+
+  const wrote = await api.post(`/client-sites/${longStanding.id}/support/cancel`, {});
   expect(wrote.status(), await wrote.text()).toBe(200);
 
   const answer = await wrote.json();
   expect(answer.position.state).toBe('lapsed');
   expect(answer.position.may_use_hours).toBe(false);
-  expect(answer.position.balance).toBe(HOURS + 3);
-  expect(answer.periods).toHaveLength(3);
-  expect(answer.periods[2].ended_because).toBe('cancelled');
+  expect(answer.position.balance).toBe(HOURS);
+  expect(answer.periods).toHaveLength(1);
+  expect(answer.periods[0].ended_because).toBe('cancelled');
+});
+
+test('cancelling inside the six-month minimum term is refused, with the reason', async () => {
+  const wrote = await api.post(`/client-sites/${site.id}/support/cancel`, {});
+  expect(wrote.status()).toBe(409);
+
+  const refusal = await wrote.json();
+  expect(refusal.code).toBe('bwx_forge_minimum_term');
+  expect(refusal.message).toContain('six-month minimum term');
+  expect((await api.get(`/client-sites/${site.id}/support`)).position.state).toBe('active');
 });
 
 test('a second cancel has nothing to end and is refused', async () => {
-  const wrote = await api.post(`/client-sites/${site.id}/support/cancel`, {});
+  const wrote = await api.post(`/client-sites/${longStanding.id}/support/cancel`, {});
   expect(wrote.status()).toBe(400);
   expect((await wrote.json()).code).toBe('bwx_forge_support_refused');
 });

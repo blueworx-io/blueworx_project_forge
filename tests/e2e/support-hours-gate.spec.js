@@ -157,7 +157,11 @@ test('a free bug passes the hours check on a site with no package at all', async
 test('a lapsed site cannot spend the hours it still has', async ({ browser, baseURL }) => {
   test.slow();
 
-  const { admin, api, site, people } = await withSite(browser, baseURL, 200);
+  // On a package since before the six-month minimum term (#687), which holds
+  // a cancel back, so the cancel below is allowed.
+  const { admin, api, site, people } = await withSite(browser, baseURL, 0);
+  const pkg = await Forge.makePackage(api, `Lapse ${RUN_ID}`, { hours: 200, price: 1000 });
+  await Forge.assignSupport(api, site.id, pkg.current.id, new Date(Date.now() - 200 * 86400000).toISOString().slice(0, 10));
   const created = await Forge.makeItem(api, site.id, { title: `Lapsed ${RUN_ID}` });
 
   const planned = await Forge.walkTo(api, (await created.json()).item, TO_UP_NEXT, {

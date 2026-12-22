@@ -143,11 +143,19 @@ final class PackagesController {
 			return Errors::rest( 'invalid_package', $reason, 400 );
 		}
 
+		$taken = self::mapping_taken( $request, '' );
+
+		if ( null !== $taken ) {
+			return $taken;
+		}
+
 		$package = Packages::create( $terms, get_current_user_id() );
 
 		if ( null === $package ) {
 			return Errors::rest( 'write_failed', __( 'That package could not be saved.', 'blueworx-forge' ), 500 );
 		}
+
+		$package = self::linked( $request, $package );
 
 		$response = array_merge( array( 'package' => self::shape( $package ) ), self::answer() );
 
@@ -194,11 +202,19 @@ final class PackagesController {
 			return Errors::rest( 'invalid_package', $reason, 400 );
 		}
 
+		$taken = self::mapping_taken( $request, $package_id );
+
+		if ( null !== $taken ) {
+			return $taken;
+		}
+
 		$package = Packages::revise( $package_id, $terms, get_current_user_id() );
 
 		if ( null === $package ) {
 			return Errors::rest( 'write_failed', __( 'That version could not be saved.', 'blueworx-forge' ), 500 );
 		}
+
+		$package = self::linked( $request, $package );
 
 		$shaped = self::shape( $package );
 
@@ -242,6 +258,16 @@ final class PackagesController {
 
 		if ( ! Terms::is_status( $status ) ) {
 			return Errors::rest( 'invalid_status', __( 'A package is on the shelf or retired; nothing else.', 'blueworx-forge' ), 400 );
+		}
+
+		// Back on the shelf with a mapping somebody else has taken since would
+		// let the order of the catalogue decide what clients are moved to.
+		if ( Terms::ACTIVE === $status && Terms::ACTIVE !== (string) $package['status'] ) {
+			$taken = self::conflict( $package_id, (string) $package['surecart_product_id'], (string) $package['surecart_price_id'] );
+
+			if ( null !== $taken ) {
+				return $taken;
+			}
 		}
 
 		$package = Packages::set_status( $package_id, $status );
@@ -305,6 +331,76 @@ final class PackagesController {
 			'price_per'       => sanitize_key( (string) ( $body['price_per'] ?? 'year' ) ),
 			'terms'           => sanitize_textarea_field( (string) ( $body['terms'] ?? '' ) ),
 		);
+	}
+
+	/**
+	 * The refusal for a SureCart mapping another package already holds, or
+	 * null when it is free or none was sent.
+	 *
+	 * @param WP_REST_Request $request    Request.
+	 * @param string          $package_id The package being saved, or '' for a new one.
+	 * @return \WP_Error|null
+	 */
+	private static function mapping_taken( WP_REST_Request $request, string $package_id ): ?\WP_Error {
+		$body = (array) $request->get_json_params();
+
+		if ( ! array_key_exists( 'surecart_product_id', $body ) && ! array_key_exists( 'surecart_price_id', $body ) ) {
+			return null;
+		}
+
+		// What it would be once saved: a field not sent keeps what it has, so
+		// clearing only the price still counts the product it is left with.
+		$saved = '' === $package_id ? null : Packages::get( $package_id );
+
+		return self::conflict(
+			$package_id,
+			sanitize_text_field( (string) ( $body['surecart_product_id'] ?? ( $saved['surecart_product_id'] ?? '' ) ) ),
+			sanitize_text_field( (string) ( $body['surecart_price_id'] ?? ( $saved['surecart_price_id'] ?? '' ) ) )
+		);
+	}
+
+	/**
+	 * The refusal when another package on the shelf holds a mapping, or null.
+	 *
+	 * @param string $package_id The package being saved, or '' for a new one.
+	 * @param string $product_id SureCart's product id.
+	 * @param string $price_id   SureCart's price id.
+	 * @return \WP_Error|null
+	 */
+	private static function conflict( string $package_id, string $product_id, string $price_id ): ?\WP_Error {
+		$other = Packages::link_conflict( $package_id, $product_id, $price_id );
+
+		return '' === $other ? null : Errors::rest(
+			'surecart_mapping_taken',
+			/* translators: %s: another package's name */
+			sprintf( __( '%s is already sold as that SureCart product or price. Each can belong to one package.', 'blueworx-forge' ), $other ),
+			409
+		);
+	}
+
+	/**
+	 * Saves which SureCart product and price a package is sold as (#687), when
+	 * the request says. It is a setting on the catalogue row, not a term, so it
+	 * never writes a version.
+	 *
+	 * @param WP_REST_Request      $request Request.
+	 * @param array<string, mixed> $package The package as just saved.
+	 * @return array<string, mixed> The package, with the link saved.
+	 */
+	private static function linked( WP_REST_Request $request, array $package ): array {
+		$body = (array) $request->get_json_params();
+
+		if ( ! array_key_exists( 'surecart_product_id', $body ) && ! array_key_exists( 'surecart_price_id', $body ) ) {
+			return $package;
+		}
+
+		$saved = Packages::link(
+			(string) $package['id'],
+			sanitize_text_field( (string) ( $body['surecart_product_id'] ?? $package['surecart_product_id'] ) ),
+			sanitize_text_field( (string) ( $body['surecart_price_id'] ?? $package['surecart_price_id'] ) )
+		);
+
+		return $saved ?? $package;
 	}
 
 	/**

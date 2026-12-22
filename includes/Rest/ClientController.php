@@ -13,6 +13,7 @@ use Blueworx\Forge\Capacity\ClientAnswer;
 use Blueworx\Forge\Commerce\Assignments;
 use Blueworx\Forge\Commerce\Entries;
 use Blueworx\Forge\Commerce\Ledger;
+use Blueworx\Forge\Commerce\PlanChanges;
 use Blueworx\Forge\Commerce\Packages;
 use Blueworx\Forge\Commerce\Restrictions;
 use Blueworx\Forge\Commerce\Support;
@@ -1574,9 +1575,9 @@ final class ClientController {
 
 		return rest_ensure_response(
 			array(
-				'ok'          => true,
-				'generated'   => bwx_forge_now(),
-				'entitlement' => array(
+				'ok'           => true,
+				'generated'    => bwx_forge_now(),
+				'entitlement'  => array(
 					'state'         => (string) $position['state'],
 					'label'         => Support::label( (string) $position['state'] ),
 					'may_use_hours' => (bool) $position['may_use_hours'],
@@ -1587,10 +1588,15 @@ final class ClientController {
 				),
 
 				// One figure, read once, from the record both sides read.
-				'balance'     => Ledger::balance( $client_site ),
-				'support'     => Restrictions::for_state( (string) $position['state'] ),
-				'purchases'   => self::purchases( $client_site ),
-				'packages'    => self::packages_on_offer(),
+				'balance'      => Ledger::balance( $client_site ),
+				'support'      => Restrictions::for_state( (string) $position['state'] ),
+				'purchases'    => self::purchases( $client_site ),
+
+				// #687. Each move between packages with its reason, and where
+				// the client stands against the six-month minimum term.
+				'plan_changes' => PlanChanges::for_site( $client_site ),
+				'minimum_term' => SupportController::minimum_term( $client_site, $today ),
+				'packages'     => self::packages_on_offer(),
 			)
 		);
 	}

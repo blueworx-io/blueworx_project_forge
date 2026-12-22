@@ -110,6 +110,9 @@ final class Assignments {
 			'currency'           => (string) $version['currency'],
 			'prorated'           => $prorated ? 1 : 0,
 			'note'               => mb_substr( trim( (string) ( $values['note'] ?? '' ) ), 0, 191 ),
+
+			// #687. The SureCart subscription paying for this period, if any.
+			'surecart_ref'       => mb_substr( trim( (string) ( $values['surecart_ref'] ?? '' ) ), 0, 100 ),
 			'created_at'         => $now,
 			'updated_at'         => $now,
 			'created_by'         => $actor,
@@ -134,6 +137,7 @@ final class Assignments {
 				'hours'          => (float) $row['hours_granted'],
 				'source_type'    => 'assignment',
 				'source_id'      => (string) $row['id'],
+				'reason'         => mb_substr( trim( (string) ( $values['reason'] ?? '' ) ), 0, Entries::MAX_REASON ),
 				'actor'          => $actor,
 				'occurred_at'    => (int) strtotime( $from . ' 00:00:00 UTC' ),
 			)
@@ -147,6 +151,164 @@ final class Assignments {
 		}
 
 		return self::get( (string) $row['id'] );
+	}
+
+	/**
+	 * Moves a site to another package from a date, inside the term it is in.
+	 *
+	 * The running period closes the day before and the next opens on the new
+	 * package with the same term dates — a change of package is not a new
+	 * twelve-month term (#687). The hours are not touched here: the caller
+	 * posts the adjustment, so the year's figure lives in one place, and the
+	 * new period carries it as what this year gives.
+	 *
+	 * @param array<string, mixed> $running   The period being left.
+	 * @param array<string, mixed> $version   The package version moved to.
+	 * @param string               $from      YYYY-MM-DD the new package applies.
+	 * @param float                $year_hours What the year now gives.
+	 * @param int                  $actor     Who it was done for.
+	 * @return array<string, mixed>|null The new period, or null.
+	 */
+	public static function change_package( array $running, array $version, string $from, float $year_hours, int $actor ): ?array {
+		// Only the period being left. A package already scheduled for later is
+		// cover somebody agreed and hours already granted, and stays.
+		self::close_one( $running, $from, Support::REPLACED );
+
+		return self::open(
+			$running,
+			array(
+				'package_version_id' => (string) $version['id'],
+				'currency'           => (string) $version['currency'],
+				'state'              => Support::ACTIVE,
+				'starts_on'          => $from,
+				'began_because'      => Support::REPLACED,
+				'hours_granted'      => round( $year_hours, 2 ),
+				'price_charged'      => 0,
+			),
+			$actor
+		);
+	}
+
+	/**
+	 * Closes one period the day before a date.
+	 *
+	 * @param array<string, mixed> $period  The period.
+	 * @param string               $from    YYYY-MM-DD, when the next one starts.
+	 * @param string               $because One of {@see Support::ENDINGS}.
+	 * @return bool
+	 */
+	private static function close_one( array $period, string $from, string $because ): bool {
+		global $wpdb;
+
+		$changes = array(
+			'ends_on'        => gmdate( 'Y-m-d', (int) strtotime( $from . ' 00:00:00 UTC' ) - DAY_IN_SECONDS ),
+			'ended_because'  => $because,
+			'updated_at'     => bwx_forge_now(),
+			'record_version' => (int) $period['record_version'] + 1,
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
+		return false !== $wpdb->update( Schema::site_packages_table(), $changes, array( 'id' => $period['id'] ), Formats::for_row( $changes ), array( '%s' ) );
+	}
+
+	/**
+	 * The site a SureCart subscription currently pays for, if any (#687).
+	 *
+	 * @param string $ref The subscription's reference.
+	 * @return string The site id, or '' when no site is linked to it now.
+	 */
+	public static function site_for_ref( string $ref ): string {
+		$latest = self::latest_for_ref( $ref );
+
+		if ( null === $latest ) {
+			return '';
+		}
+
+		return self::link_of( self::for_site( (string) $latest['client_site_id'] ) ) === $ref ? (string) $latest['client_site_id'] : '';
+	}
+
+	/**
+	 * The SureCart subscription a site is paid for by now: the link on the
+	 * period running today or, with none running, on its last one. A package
+	 * scheduled for later does not hide it.
+	 *
+	 * @param array<int, array<string, mixed>> $periods The site's periods, oldest first.
+	 * @return string '' when it is not linked.
+	 */
+	public static function link_of( array $periods ): string {
+		$running = Support::period_on( $periods, gmdate( 'Y-m-d', bwx_forge_now() ) );
+
+		if ( array() !== $running ) {
+			return (string) $running['surecart_ref'];
+		}
+
+		$last = end( $periods );
+
+		return false === $last ? '' : (string) $last['surecart_ref'];
+	}
+
+	/**
+	 * The latest period a SureCart subscription has paid for (#687).
+	 *
+	 * @param string $ref The subscription's reference.
+	 * @return array<string, mixed>|null
+	 */
+	public static function latest_for_ref( string $ref ): ?array {
+		global $wpdb;
+
+		if ( '' === $ref ) {
+			return null;
+		}
+
+		$table = Schema::site_packages_table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE surecart_ref = %s ORDER BY starts_on DESC, created_at DESC LIMIT 1", $ref ), ARRAY_A );
+
+		return is_array( $row ) ? self::hydrate( $row ) : null;
+	}
+
+	/**
+	 * Whether any period is paid for by a SureCart subscription (#687).
+	 *
+	 * @return bool
+	 */
+	public static function has_links(): bool {
+		global $wpdb;
+
+		$table = Schema::site_packages_table();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name cannot be a placeholder.
+		return null !== $wpdb->get_var( "SELECT id FROM {$table} WHERE surecart_ref <> '' LIMIT 1" );
+	}
+
+	/**
+	 * Says which SureCart subscription pays for a site's running period.
+	 *
+	 * @param string $client_site_id The site.
+	 * @param string $ref            The subscription's reference, or '' to unlink.
+	 * @return bool False when the site has never had a period.
+	 */
+	public static function link( string $client_site_id, string $ref ): bool {
+		global $wpdb;
+
+		// The period running now or, when the term has run out and not been
+		// renewed yet, the last one — which is what a renewal continues from.
+		$periods = self::for_site( $client_site_id );
+		$running = self::current( $client_site_id ) ?? ( array() === $periods ? null : end( $periods ) );
+
+		if ( null === $running ) {
+			return false;
+		}
+
+		$changes = array(
+			'surecart_ref'   => mb_substr( trim( $ref ), 0, 100 ),
+			'updated_at'     => bwx_forge_now(),
+			'record_version' => (int) $running['record_version'] + 1,
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
+		return false !== $wpdb->update( Schema::site_packages_table(), $changes, array( 'id' => $running['id'] ), Formats::for_row( $changes ), array( '%s' ) );
 	}
 
 	/**
@@ -361,8 +523,9 @@ final class Assignments {
 				'hours_granted'      => 0.0,
 				'price_charged'      => 0,
 				'currency'           => (string) $from['currency'],
-				'prorated'           => 0,
+				'prorated'           => ! empty( $from['prorated'] ) ? 1 : 0,
 				'note'               => '',
+				'surecart_ref'       => (string) ( $from['surecart_ref'] ?? '' ),
 				'created_at'         => $now,
 				'updated_at'         => $now,
 				'created_by'         => $actor,
@@ -467,6 +630,7 @@ final class Assignments {
 			'currency'           => (string) $row['currency'],
 			'prorated'           => (bool) $row['prorated'],
 			'note'               => (string) $row['note'],
+			'surecart_ref'       => (string) ( $row['surecart_ref'] ?? '' ),
 			'created_at'         => (int) $row['created_at'],
 			'updated_at'         => (int) $row['updated_at'],
 			'created_by'         => (int) $row['created_by'],

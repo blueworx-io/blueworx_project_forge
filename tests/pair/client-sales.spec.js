@@ -34,6 +34,12 @@ test('the client sees their own hours, and the figure is the studio\'s', async (
   expect(sales.entitlement.state).toBe('active');
   expect(sales.balance).toBe(GRANTED);
 
+  // #687. The history of moves between packages, and the minimum term, come
+  // from the studio like everything else on this screen.
+  expect(sales.plan_changes).toEqual([]);
+  expect(sales.minimum_term.can_cancel).toBe(false);
+  expect(sales.minimum_term.reason).toContain('six-month minimum term');
+
   /*
    * The same number the studio reads, from the studio's own screen. This is
    * #158's whole premise and it is asserted here because this is the first

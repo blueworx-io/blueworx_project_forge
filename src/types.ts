@@ -1174,6 +1174,9 @@ export interface SupportPackage {
   updated_at: number;
   created_by: number;
   record_version: number;
+  /** #687. What SureCart sells it as; blank until linked. */
+  surecart_product_id?: string;
+  surecart_price_id?: string;
   current: PackageVersion | null;
   versions: PackageVersion[];
 }
@@ -1222,6 +1225,33 @@ export interface SupportPeriod {
   record_version: number;
   package_name: string;
   package_version: number;
+  /** #687. The SureCart subscription paying for this period, as `<store>:<subscription>`. */
+  surecart_ref?: string;
+}
+
+/** #687. A move between packages, a renewal or a cancellation, with its reason. */
+export interface PlanChangeRow {
+  id: string;
+  kind: string;
+  effective_on: string;
+  from_package: string;
+  to_package: string;
+  hours_before: number;
+  hours_after: number;
+  adjustment: number;
+  settle_hours: number;
+  /** Administrators only: what the extra hours come to. */
+  settle_amount?: number;
+  currency?: string;
+  reason: string;
+}
+
+/** #687. Where a site stands against the six-month minimum term. */
+export interface MinimumTermStatus {
+  started_on: string | null;
+  allowed_from: string | null;
+  can_cancel: boolean;
+  reason: string;
 }
 
 /** One line of the hour ledger. `hours` is signed. */
@@ -1257,6 +1287,10 @@ export interface SupportAnswer {
   site: { id: string; name: string; client_id: string };
   position: SupportPosition;
   periods: SupportPeriod[];
+  plan_changes?: PlanChangeRow[];
+  minimum_term?: MinimumTermStatus;
+  /** #687. The SureCart subscription paying for the site now, as `<store>:<subscription>`; '' when none. */
+  surecart_ref?: string;
   ledger: LedgerEntry[];
   packages: SupportOffer[];
   assignment?: SupportPeriod;

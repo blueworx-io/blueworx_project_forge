@@ -33,6 +33,10 @@ test( 'a client sees their plan, their balance and the offer, and nothing to buy
   await expect( page.getByTestId( 'bwx-balance' ) ).toHaveText( `${ ledger.balance.toFixed( 1 ) }h` );
   await expect( page.getByTestId( 'bwx-plan' ) ).toContainText( 'On support' );
 
+  // #687. Support that began today is inside its six-month minimum term, and
+  // the client is told so, with the date it opens.
+  await expect( page.getByTestId( 'bwx-minimum-term' ) ).toContainText( 'six-month minimum term' );
+
   // The package assigned is in the history, and the offer lists what is on sale.
   await expect( page.getByTestId( 'bwx-purchases' ) ).toContainText( 'Your package' );
   await expect( page.getByTestId( 'bwx-package' ).first() ).toBeVisible();

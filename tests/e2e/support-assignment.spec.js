@@ -190,7 +190,8 @@ test('cancelling ends the cover and leaves the hours to be dealt with deliberate
 
   const { admin, site, pkg } = await withSiteAndPackage(browser, baseURL);
 
-  await Forge.assignSupport(admin.api, site.id, pkg.current.id, day(-30));
+  // Past the six-month minimum term (#687), which holds a cancel back.
+  await Forge.assignSupport(admin.api, site.id, pkg.current.id, day(-200));
 
   const cancelled = await act(admin, site.id, 'cancel', day(-1));
 
