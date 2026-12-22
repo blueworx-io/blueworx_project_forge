@@ -83,6 +83,12 @@ jobs:
   # drift from the single instance everything else is tested against.
   pair:
     runs-on: ubuntu-latest
+    # Two halves on two runners, each with its own studio and client site.
+    # A half that runs no tests still fails (test:pair checks that).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v4
 
@@ -121,6 +127,7 @@ jobs:
           BWX_CLIENT_BASE_URL: http://127.0.0.1:8893
           WP_ADMIN_USER: admin
           WP_ADMIN_PASS: admin
+          PAIR_SHARD: ${{ matrix.shard }}
         run: npm run test:pair
 
       - name: Tear the pair down
