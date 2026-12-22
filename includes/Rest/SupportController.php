@@ -339,6 +339,10 @@ final class SupportController {
 			'package_version_id' => (string) $version['id'],
 			'starts_on'          => $from,
 			'note'               => sanitize_text_field( (string) ( $body['note'] ?? '' ) ),
+
+			// #687. Changing the package by hand leaves the site paid for by
+			// the same SureCart subscription.
+			'surecart_ref'       => self::linked_ref( (string) $site['id'] ),
 		);
 
 		/*
@@ -763,12 +767,47 @@ final class SupportController {
 
 			// #687. What each move between packages did to the hours, and the
 			// minimum term a cancel is held against.
-			'plan_changes' => PlanChanges::for_site( $id ),
+			'plan_changes' => self::plan_changes( $id ),
+			'surecart_ref' => self::linked_ref( $id ),
 			'minimum_term' => self::minimum_term( $id, $today ),
 			'ledger'       => array_map( array( self::class, 'entry' ), Ledger::for_site( $id ) ),
 			// #406. What is sold, and for what, is the administrator's.
 			'packages'     => Permissions::manage() ? self::packages() : array(),
 		);
+	}
+
+	/**
+	 * The SureCart subscription paying for a site now: the link on its running
+	 * period or, with none running, on its last one.
+	 *
+	 * @param string $site_id The site.
+	 * @return string '' when it is not linked.
+	 */
+	public static function linked_ref( string $site_id ): string {
+		$periods = Assignments::for_site( $site_id );
+		$current = Assignments::current( $site_id ) ?? ( array() === $periods ? null : end( $periods ) );
+
+		return null === $current ? '' : (string) $current['surecart_ref'];
+	}
+
+	/**
+	 * A site's plan changes as the caller may see them: what they cost is the
+	 * administrator's, like every other price here (#406), so anybody else
+	 * gets the hours and the reason, which carries none.
+	 *
+	 * @param string $site_id The site.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function plan_changes( string $site_id ): array {
+		$changes = PlanChanges::for_site( $site_id );
+
+		if ( ! Permissions::manage() ) {
+			foreach ( $changes as $at => $change ) {
+				unset( $changes[ $at ]['settle_amount'], $changes[ $at ]['currency'] );
+			}
+		}
+
+		return $changes;
 	}
 
 	/**

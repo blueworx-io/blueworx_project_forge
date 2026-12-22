@@ -97,6 +97,14 @@ final class PlanChangeTest extends TestCase {
 		self::assertSame( 9.0, $landing['settle_hours'] );
 	}
 
+	public function test_an_already_negative_balance_is_brought_to_zero_and_settled_with_the_rest(): void {
+		// Owing 5 already, and the year drops by 69: 74 to settle, balance reset to zero.
+		$landing = PlanChange::land( -69.0, -5.0 );
+
+		self::assertSame( 5.0, $landing['post'] );
+		self::assertSame( 74.0, $landing['settle_hours'] );
+	}
+
 	public function test_a_downgrade_that_stays_above_zero_settles_nothing(): void {
 		$landing = PlanChange::land( -69.0, 100.0 );
 

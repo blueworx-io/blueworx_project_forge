@@ -137,6 +137,7 @@ final class Assignments {
 				'hours'          => (float) $row['hours_granted'],
 				'source_type'    => 'assignment',
 				'source_id'      => (string) $row['id'],
+				'reason'         => mb_substr( trim( (string) ( $values['reason'] ?? '' ) ), 0, Entries::MAX_REASON ),
 				'actor'          => $actor,
 				'occurred_at'    => (int) strtotime( $from . ' 00:00:00 UTC' ),
 			)

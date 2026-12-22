@@ -40,52 +40,66 @@ final class PlanMoves {
 		$key     = $ref . '|start|' . $from;
 		$version = Packages::current_version( (string) $package['id'] );
 
-		if ( null === $version || PlanChanges::exists( $key ) ) {
+		if ( null === $version ) {
 			return null;
 		}
 
-		$period = Assignments::assign(
-			array(
-				'client_site_id'     => (string) $site['id'],
-				'client_id'          => (string) $site['client_id'],
-				'package_version_id' => (string) $version['id'],
-				'starts_on'          => $from,
-				'surecart_ref'       => $ref,
-				'note'               => __( 'Started from SureCart.', 'blueworx-forge' ),
-			),
-			$actor
+		$hours  = Terms::total_hours( $version );
+		$reason = sprintf(
+			/* translators: 1: package name, 2: date such as 4 Dec 2026, 3: hours */
+			__( 'Started on %1$s on %2$s with %3$s hours for the year.', 'blueworx-forge' ),
+			(string) $version['name'],
+			PlanChange::long_day( $from ),
+			PlanChange::figure( $hours )
 		);
 
-		if ( null === $period ) {
-			return null;
-		}
+		return self::atomically(
+			static function () use ( $site, $version, $from, $actor, $ref, $key, $hours, $reason ): ?array {
+				$claimed = PlanChanges::record(
+					array(
+						'client_site_id' => (string) $site['id'],
+						'client_id'      => (string) $site['client_id'],
+						'kind'           => PlanChanges::STARTED,
+						'event_key'      => $key,
+						'effective_on'   => $from,
+						'to_package'     => (string) $version['name'],
+						'hours_after'    => $hours,
+						'adjustment'     => $hours,
+						'currency'       => (string) $version['currency'],
+						'reason'         => $reason,
+					),
+					$actor
+				);
 
-		return PlanChanges::record(
-			array(
-				'client_site_id' => (string) $site['id'],
-				'client_id'      => (string) $site['client_id'],
-				'kind'           => PlanChanges::STARTED,
-				'event_key'      => $key,
-				'effective_on'   => $from,
-				'to_package'     => (string) $version['name'],
-				'hours_after'    => (float) $period['hours_granted'],
-				'adjustment'     => (float) $period['hours_granted'],
-				'currency'       => (string) $version['currency'],
-				'reason'         => sprintf(
-					/* translators: 1: package name, 2: date such as 4 Dec 2026, 3: hours */
-					__( 'Started on %1$s on %2$s with %3$s hours for the year.', 'blueworx-forge' ),
-					(string) $version['name'],
-					PlanChange::long_day( $from ),
-					PlanChange::figure( (float) $period['hours_granted'] )
-				),
-			),
-			$actor
+				if ( null === $claimed ) {
+					return null;
+				}
+
+				$period = Assignments::assign(
+					array(
+						'client_site_id'     => (string) $site['id'],
+						'client_id'          => (string) $site['client_id'],
+						'package_version_id' => (string) $version['id'],
+						'starts_on'          => $from,
+						'surecart_ref'       => $ref,
+						'reason'             => $reason,
+						'note'               => __( 'Started from SureCart.', 'blueworx-forge' ),
+					),
+					$actor
+				);
+
+				return null === $period ? null : $claimed;
+			}
 		);
 	}
 
 	/**
 	 * Moves a client to another package from a date, inside the term they are
 	 * in, and re-works the year's hours.
+	 *
+	 * The history row is written first, as the claim on this change: the period,
+	 * the ledger line and the row stand or fall together, and a second sync
+	 * running at the same moment finds the claim taken and does nothing.
 	 *
 	 * @param array<string, mixed> $running   The period being left.
 	 * @param array<string, mixed> $package   The catalogue package moved to.
@@ -113,54 +127,57 @@ final class PlanMoves {
 			return null;
 		}
 
-		$calc    = PlanChange::recalculate( self::granted_in_term( $site, (string) $running['term_ends_on'] ), $from, $to, $effective, (string) $running['term_ends_on'] );
+		/*
+		 * To the end of the cover this period was actually sold for, which is
+		 * the term's end unless it was pro-rated to an earlier date: the hours
+		 * it granted stop there, so the adjustment must too.
+		 */
+		$ends    = '' !== (string) $running['ends_on'] ? (string) $running['ends_on'] : (string) $running['term_ends_on'];
+		$calc    = PlanChange::recalculate( self::granted_in_term( $site, (string) $running['term_ends_on'] ), $from, $to, $effective, $ends );
 		$landing = PlanChange::land( (float) $calc['adjustment'], Ledger::balance( $site ) );
 		$settle  = PlanChange::settle_amount( (float) $landing['settle_hours'], $to );
 		$reason  = PlanChange::reason( (string) $from['name'], (string) $to['name'], $effective, $calc );
 
+		// Hours only: what the extra comes to is money, and a ledger line or a
+		// Manager's view carries no prices. The amount is its own field.
 		if ( (float) $landing['settle_hours'] > 0 ) {
 			$reason .= ' ' . sprintf(
-				/* translators: 1: hours, 2: currency code, 3: amount */
-				__( '%1$s hours were used beyond the new total, to settle: %2$s %3$s.', 'blueworx-forge' ),
-				PlanChange::figure( (float) $landing['settle_hours'] ),
-				(string) $to['currency'],
-				number_format_i18n( $settle )
+				/* translators: %s: hours */
+				__( '%s hours were used beyond the new total, to settle.', 'blueworx-forge' ),
+				PlanChange::figure( (float) $landing['settle_hours'] )
 			);
 		}
 
-		$moved = self::post( $site, (float) $landing['post'], $reason, $effective, $actor );
+		return self::atomically(
+			static function () use ( $running, $site, $from, $to, $effective, $key, $calc, $landing, $settle, $reason, $actor ): ?array {
+				$claimed = PlanChanges::record(
+					array(
+						'client_site_id' => $site,
+						'client_id'      => (string) $running['client_id'],
+						'kind'           => PlanChange::monthly_hours( $to ) >= PlanChange::monthly_hours( $from ) ? PlanChanges::UPGRADE : PlanChanges::DOWNGRADE,
+						'event_key'      => $key,
+						'effective_on'   => $effective,
+						'from_package'   => (string) $from['name'],
+						'to_package'     => (string) $to['name'],
+						'hours_before'   => (float) $calc['year_before'],
+						'hours_after'    => (float) $calc['year_after'],
+						'adjustment'     => (float) $landing['post'],
+						'settle_hours'   => (float) $landing['settle_hours'],
+						'settle_amount'  => $settle,
+						'currency'       => (string) $to['currency'],
+						'reason'         => $reason,
+					),
+					$actor
+				);
 
-		if ( false === $moved ) {
-			return null;
-		}
+				if ( null === $claimed || ! self::post( $site, (float) $landing['post'], $reason, $effective, $actor ) ) {
+					return null;
+				}
 
-		$period = Assignments::change_package( $running, $to, $effective, (float) $calc['year_after'], $actor );
+				$period = Assignments::change_package( $running, $to, $effective, (float) $calc['year_after'], $actor );
 
-		if ( null === $period ) {
-			// The period would not write, so the hours go back as they were.
-			self::post( $site, - (float) $landing['post'], __( 'Plan change could not be saved; hours put back.', 'blueworx-forge' ), $effective, $actor );
-
-			return null;
-		}
-
-		return PlanChanges::record(
-			array(
-				'client_site_id' => $site,
-				'client_id'      => (string) $running['client_id'],
-				'kind'           => PlanChange::monthly_hours( $to ) >= PlanChange::monthly_hours( $from ) ? PlanChanges::UPGRADE : PlanChanges::DOWNGRADE,
-				'event_key'      => $key,
-				'effective_on'   => $effective,
-				'from_package'   => (string) $from['name'],
-				'to_package'     => (string) $to['name'],
-				'hours_before'   => (float) $calc['year_before'],
-				'hours_after'    => (float) $calc['year_after'],
-				'adjustment'     => (float) $landing['post'],
-				'settle_hours'   => (float) $landing['settle_hours'],
-				'settle_amount'  => $settle,
-				'currency'       => (string) $to['currency'],
-				'reason'         => $reason,
-			),
-			$actor
+				return null === $period ? null : $claimed;
+			}
 		);
 	}
 
@@ -179,49 +196,58 @@ final class PlanMoves {
 		$key     = $ref . '|renew|' . $from;
 		$version = Packages::current_version( (string) $package['id'] );
 
-		if ( null === $version || PlanChanges::exists( $key ) ) {
-			return null;
-		}
-
-		$period = Assignments::assign(
-			array(
-				'client_site_id'     => (string) $latest['client_site_id'],
-				'client_id'          => (string) $latest['client_id'],
-				'package_version_id' => (string) $version['id'],
-				'starts_on'          => $from,
-				'surecart_ref'       => $ref,
-			),
-			$actor,
-			Support::RENEWED
-		);
-
-		if ( null === $period ) {
+		if ( null === $version ) {
 			return null;
 		}
 
 		$before = Packages::version( (string) $latest['package_version_id'] );
+		$hours  = Terms::total_hours( $version );
+		$reason = sprintf(
+			/* translators: 1: package name, 2: date such as 4 Sep 2027, 3: hours */
+			__( 'Renewed on %1$s from %2$s. %3$s hours added for the new year.', 'blueworx-forge' ),
+			(string) $version['name'],
+			PlanChange::long_day( $from ),
+			PlanChange::figure( $hours )
+		);
 
-		return PlanChanges::record(
-			array(
-				'client_site_id' => (string) $latest['client_site_id'],
-				'client_id'      => (string) $latest['client_id'],
-				'kind'           => PlanChanges::RENEWED,
-				'event_key'      => $key,
-				'effective_on'   => $from,
-				'from_package'   => null === $before ? '' : (string) $before['name'],
-				'to_package'     => (string) $version['name'],
-				'hours_after'    => (float) $period['hours_granted'],
-				'adjustment'     => (float) $period['hours_granted'],
-				'currency'       => (string) $version['currency'],
-				'reason'         => sprintf(
-					/* translators: 1: package name, 2: date such as 4 Sep 2027, 3: hours */
-					__( 'Renewed on %1$s from %2$s. %3$s hours added for the new year.', 'blueworx-forge' ),
-					(string) $version['name'],
-					PlanChange::long_day( $from ),
-					PlanChange::figure( (float) $period['hours_granted'] )
-				),
-			),
-			$actor
+		return self::atomically(
+			static function () use ( $latest, $version, $before, $from, $key, $hours, $reason, $actor, $ref ): ?array {
+				$claimed = PlanChanges::record(
+					array(
+						'client_site_id' => (string) $latest['client_site_id'],
+						'client_id'      => (string) $latest['client_id'],
+						'kind'           => PlanChanges::RENEWED,
+						'event_key'      => $key,
+						'effective_on'   => $from,
+						'from_package'   => null === $before ? '' : (string) $before['name'],
+						'to_package'     => (string) $version['name'],
+						'hours_after'    => $hours,
+						'adjustment'     => $hours,
+						'currency'       => (string) $version['currency'],
+						'reason'         => $reason,
+					),
+					$actor
+				);
+
+				if ( null === $claimed ) {
+					return null;
+				}
+
+				$period = Assignments::assign(
+					array(
+						'client_site_id'     => (string) $latest['client_site_id'],
+						'client_id'          => (string) $latest['client_id'],
+						'package_version_id' => (string) $version['id'],
+						'starts_on'          => $from,
+						'surecart_ref'       => $ref,
+						'reason'             => $reason,
+					),
+					$actor,
+					Support::RENEWED
+				);
+
+				return null === $period ? null : $claimed;
+			}
 		);
 	}
 
@@ -231,9 +257,11 @@ final class PlanMoves {
 	 * stays.
 	 *
 	 * Hours used beyond what was paid for are not settled on a cancellation
-	 * (Luke, 22 Dec).
+	 * (Luke, 22 Dec). A cancellation moves no hours, and the ledger refuses a
+	 * line with none, so it is explained by the period ending as cancelled and
+	 * by the history row.
 	 *
-	 * @param array<string, mixed> $running   The running period.
+	 * @param array<string, mixed> $running   The period the cancellation affects.
 	 * @param string               $effective YYYY-MM-DD, when SureCart ended it.
 	 * @param int                  $actor     Who it was done for.
 	 * @param string               $ref       The SureCart subscription's reference.
@@ -246,18 +274,12 @@ final class PlanMoves {
 		$name    = null === $version ? '' : (string) $version['name'];
 
 		if ( MinimumTerm::blocks( $started, $effective ) ) {
-			$key = $ref . '|held|' . $effective;
-
-			if ( PlanChanges::exists( $key ) ) {
-				return null;
-			}
-
 			return PlanChanges::record(
 				array(
 					'client_site_id' => $site,
 					'client_id'      => (string) $running['client_id'],
 					'kind'           => PlanChanges::HELD,
-					'event_key'      => $key,
+					'event_key'      => $ref . '|held|' . $effective,
 					'effective_on'   => $effective,
 					'from_package'   => $name,
 					'reason'         => MinimumTerm::reason( $started ) . ' ' . __( 'Support carries on until it is reviewed.', 'blueworx-forge' ),
@@ -266,28 +288,53 @@ final class PlanMoves {
 			);
 		}
 
-		$key = $ref . '|cancel|' . $effective;
+		return self::atomically(
+			static function () use ( $running, $site, $effective, $name, $actor, $ref ): ?array {
+				$claimed = PlanChanges::record(
+					array(
+						'client_site_id' => $site,
+						'client_id'      => (string) $running['client_id'],
+						'kind'           => PlanChanges::CANCELLED,
+						'event_key'      => $ref . '|cancel|' . $effective,
+						'effective_on'   => $effective,
+						'from_package'   => $name,
+						'reason'         => sprintf(
+							/* translators: %s: a date such as 4 Mar 2027 */
+							__( 'Support cancelled on %s.', 'blueworx-forge' ),
+							PlanChange::long_day( $effective )
+						),
+					),
+					$actor
+				);
 
-		if ( PlanChanges::exists( $key ) || ! Assignments::cancel( $site, $effective, $actor, Support::CANCELLED ) ) {
-			return null;
-		}
-
-		return PlanChanges::record(
-			array(
-				'client_site_id' => $site,
-				'client_id'      => (string) $running['client_id'],
-				'kind'           => PlanChanges::CANCELLED,
-				'event_key'      => $key,
-				'effective_on'   => $effective,
-				'from_package'   => $name,
-				'reason'         => sprintf(
-					/* translators: %s: a date such as 4 Mar 2027 */
-					__( 'Support cancelled on %s.', 'blueworx-forge' ),
-					PlanChange::long_day( $effective )
-				),
-			),
-			$actor
+				return null === $claimed || ! Assignments::cancel( $site, $effective, $actor, Support::CANCELLED ) ? null : $claimed;
+			}
 		);
+	}
+
+	/**
+	 * Runs a change as one unit: the claim on it, the period and the ledger
+	 * line are all kept or none are, the way {@see Subscriptions::replace()}
+	 * keeps its rows. A second caller at the same moment cannot take the claim
+	 * until this one has finished, and then finds it taken.
+	 *
+	 * @param callable $work Returns the history row, or null to undo everything.
+	 * @return array<string, mixed>|null
+	 */
+	private static function atomically( callable $work ): ?array {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A transaction has no core API.
+		$wpdb->query( 'START TRANSACTION' );
+		$done = $work();
+		if ( null === $done ) {
+			$wpdb->query( 'ROLLBACK' );
+		} else {
+			$wpdb->query( 'COMMIT' );
+		}
+		// phpcs:enable
+
+		return $done;
 	}
 
 	/**

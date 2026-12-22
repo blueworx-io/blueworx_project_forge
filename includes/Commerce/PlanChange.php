@@ -123,8 +123,10 @@ final class PlanChange {
 			);
 		}
 
+		// Held at zero: a balance already below it is brought up to it, so what
+		// the client settles is not also left owing in the new plan.
 		return array(
-			'post'         => round( -max( 0.0, $balance ), 2 ),
+			'post'         => round( -$balance, 2 ),
 			'settle_hours' => round( -$after, 2 ),
 		);
 	}

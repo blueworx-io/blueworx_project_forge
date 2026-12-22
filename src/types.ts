@@ -1240,8 +1240,9 @@ export interface PlanChangeRow {
   hours_after: number;
   adjustment: number;
   settle_hours: number;
-  settle_amount: number;
-  currency: string;
+  /** Administrators only: what the extra hours come to. */
+  settle_amount?: number;
+  currency?: string;
   reason: string;
 }
 
@@ -1288,6 +1289,8 @@ export interface SupportAnswer {
   periods: SupportPeriod[];
   plan_changes?: PlanChangeRow[];
   minimum_term?: MinimumTermStatus;
+  /** #687. The SureCart subscription paying for the site now, as `<store>:<subscription>`; '' when none. */
+  surecart_ref?: string;
   ledger: LedgerEntry[];
   packages: SupportOffer[];
   assignment?: SupportPeriod;

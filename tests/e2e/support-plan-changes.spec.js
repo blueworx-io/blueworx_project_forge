@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { signIn } from '../helpers/sign-in.js';
-import { signedIn, makePerson, makeSite } from './helpers/forge.js';
+import { signedIn, makePerson, makeSite, PASSWORD } from './helpers/forge.js';
 import { installSureCartStub, removeSureCartStub, setSureCartSubscriptions, STUB_TOKEN } from './helpers/surecart.js';
 
 // #687. A client moves plan in SureCart and Forge follows: the year's hours
@@ -51,6 +51,7 @@ function subscription(id, priceId, extra = {}) {
     status: 'active',
     created_at: NOON - 86400 * 200,
     updated_at: NOON,
+    current_period_start_at: NOON,
     current_period_end_at: NOON + 86400 * 20,
     customer: { id: `cus_${id}`, name: `Nobody ${id}`, email: `nobody-${id}@no-client.test` },
     price: {
@@ -217,7 +218,7 @@ test('moving up gives the months left the bigger plan\'s hours', async () => {
   expect(after.plan_changes[0]).toMatchObject({ kind: 'upgrade', hours_before: 48, hours_after: 117, adjustment: 69 });
 });
 
-test('a downgrade into a negative balance holds at zero and shows what to settle', async () => {
+test('a downgrade into a negative balance holds at zero and shows what to settle', async ({ browser, baseURL }) => {
   const site = await siteOn('Overspent', growth, monthsAgo(3), 'sub_over');
 
   // 100 hours used, 40 left; the year drops by 69, so 29 hours are over.
@@ -236,6 +237,87 @@ test('a downgrade into a negative balance holds at zero and shows what to settle
   // Launch is GBP 200 a month over 48 hours a year: GBP 50 an hour.
   expect(change.settle_amount).toBe(1450);
   expect(change.reason).toContain('29 hours were used beyond the new total');
+  // Hours only: what they come to is the price, kept out of the reason and the ledger.
+  expect(change.reason).not.toMatch(/£|GBP|1,?450/);
+  expect(after.ledger.map((entry) => entry.reason).join(' ')).not.toMatch(/£|GBP|1,?450/);
+
+  // A Manager reads the hours and the reason, never the price (#406).
+  const manager = await makePerson(admin.api, site.client_id, 'staff', `planmgr${RUN_ID.replace('-', '')}`);
+  const theirs = await signedIn(browser, baseURL, manager.login, PASSWORD);
+  const read = await theirs.api.request.get(`/wp-json/blueworx-forge/v1/client-sites/${site.id}/support`, { headers: theirs.api.headers });
+  expect(read.status()).toBe(200);
+  const seen = (await read.json()).plan_changes[0];
+  expect(seen.settle_hours).toBe(29);
+  expect(seen).not.toHaveProperty('settle_amount');
+  expect(seen).not.toHaveProperty('currency');
+  await theirs.context.close();
+});
+
+test('a downgrade is worked out to the end of the cover the period was sold for', async () => {
+  // Sold to a shared renewal six months away: pro-rated hours, not a full year.
+  const until = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+  const where = await makeSite(admin.api, 'Aligned', RUN_ID);
+  const put = await admin.api.post(`/client-sites/${where.site.id}/support`, { package_version: growth.current.id, starts_on: TODAY, ends_on: until });
+  expect(put.status(), await put.text()).toBe(200);
+  await admin.api.post(`/client-sites/${where.site.id}/support/surecart`, { subscription: `${connection.id}:sub_aligned` });
+
+  setSureCartSubscriptions([subscription('sub_aligned', `pri_launch_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(where.site);
+
+  // No hours used, so nothing is over and nothing is to settle.
+  expect(after.plan_changes[0].kind).toBe('downgrade');
+  expect(after.plan_changes[0].settle_hours).toBe(0);
+  expect(after.position.balance).toBeGreaterThan(0);
+  expect(after.plan_changes[0].adjustment).toBeGreaterThan(-60);
+});
+
+test('a subscription the site has been moved off cannot cancel what the new one pays for', async () => {
+  const site = await siteOn('Replaced', growth, monthsAgo(7), 'sub_old');
+  const relinked = await admin.api.post(`/client-sites/${site.id}/support/surecart`, { subscription: `${connection.id}:sub_new` });
+  expect(relinked.status(), await relinked.text()).toBe(200);
+  expect((await support(site)).surecart_ref).toBe(`${connection.id}:sub_new`);
+
+  setSureCartSubscriptions([
+    subscription('sub_old', `pri_growth_${RUN_ID}`, { status: 'canceled', ended_at: NOON }),
+    subscription('sub_new', `pri_growth_${RUN_ID}`),
+  ]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.position.state).toBe('active');
+  expect(after.plan_changes).toEqual([]);
+});
+
+test('a term SureCart has not billed into is not renewed', async () => {
+  const site = await siteOn('Unbilled', growth, monthsAgo(13), 'sub_unbilled');
+
+  // Active, but its current billing period began before the new term would.
+  setSureCartSubscriptions([subscription('sub_unbilled', `pri_growth_${RUN_ID}`, { current_period_start_at: NOON - 86400 * 90 })]);
+  await refresh();
+
+  const after = await support(site);
+
+  expect(after.periods).toHaveLength(1);
+  expect(after.plan_changes).toEqual([]);
+});
+
+test('a cancellation found after the term has run out is put against the period it ended', async () => {
+  const site = await siteOn('Late finder', growth, monthsAgo(13), 'sub_latefind');
+  const endedAt = NOON - 86400 * 60;
+
+  setSureCartSubscriptions([subscription('sub_latefind', `pri_growth_${RUN_ID}`, { status: 'canceled', ended_at: endedAt })]);
+  await refresh();
+
+  const after = await support(site);
+  const ended = iso(new Date(endedAt * 1000));
+
+  expect(after.plan_changes[0].kind).toBe('cancelled');
+  expect(after.plan_changes[0].effective_on).toBe(ended);
+  expect(after.periods[0].ended_because).toBe('cancelled');
+  expect(after.periods[0].ends_on < ended).toBe(true);
 });
 
 test('a cancel from SureCart inside the first six months is held, with the reason', async () => {
@@ -302,6 +384,8 @@ test('a renewal in SureCart starts the next term with the full year\'s hours', a
   expect(after.position.state).toBe('active');
   expect(after.plan_changes[0].kind).toBe('renewed');
   expect(after.plan_changes[0].reason).toContain('140 hours added for the new year');
+  // The ledger says why the hours came, not only the history.
+  expect(after.ledger.find((entry) => 'allocation' === entry.event_type && entry.reason.includes('Renewed on'))).toBeTruthy();
 });
 
 /** Opens the Support screen on one of this run's sites, in the app. */

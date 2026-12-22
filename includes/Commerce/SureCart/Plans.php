@@ -49,12 +49,14 @@ final class Plans {
 	 * @param array<string, mixed>             $connection The connection.
 	 * @param array<int, array<string, mixed>> $active     Its active subscriptions, normalised.
 	 * @param string                           $token      The store's API token.
+	 * @return string What went wrong reading the ended subscriptions, or '' when nothing did. The
+	 *                active ones are acted on either way.
 	 */
-	public static function apply( array $connection, array $active, string $token ): void {
+	public static function apply( array $connection, array $active, string $token ): string {
 		$actor = self::actor( $connection );
 
 		if ( $actor <= 0 ) {
-			return;
+			return '';
 		}
 
 		$packages = Packages::all();
@@ -65,13 +67,18 @@ final class Plans {
 
 		// Nothing is linked to SureCart yet, so there is nothing to follow.
 		if ( array() === $mapped ) {
-			return;
+			return '';
 		}
 
-		$ended = array();
+		$ended   = array();
+		$problem = '';
 
 		if ( Assignments::has_links() ) {
 			$answer = Client::subscriptions( $token, self::ENDED );
+
+			if ( is_wp_error( $answer ) ) {
+				$problem = $answer->get_error_message();
+			}
 
 			foreach ( is_array( $answer ) ? $answer : array() as $subscription ) {
 				$row = Sync::normalise( (array) $subscription );
@@ -85,6 +92,8 @@ final class Plans {
 		foreach ( array_merge( $active, $ended ) as $row ) {
 			self::follow( $connection, $row, $packages, $actor );
 		}
+
+		return $problem;
 	}
 
 	/**
@@ -110,48 +119,77 @@ final class Plans {
 			return;
 		}
 
-		$running = Support::period_on( Assignments::for_site( (string) $latest['client_site_id'] ), $today );
+		$periods = Assignments::for_site( (string) $latest['client_site_id'] );
+		$last    = end( $periods );
+
+		// A subscription the site has since been moved off — linked to another,
+		// or unlinked — no longer speaks for it.
+		if ( false === $last || (string) $last['surecart_ref'] !== $ref ) {
+			return;
+		}
+
+		if ( ! $active ) {
+			self::ended( $periods, $row, $ref, $actor, $today );
+
+			return;
+		}
+
+		$running = Support::period_on( $periods, $today );
 
 		if ( array() === $running ) {
-			// Its term ran out. Still paying means the term renewed.
-			if ( $active && '' === (string) $latest['ended_because'] && (string) $latest['term_ends_on'] < $today ) {
-				self::renew( $latest, $sold, $ref, $actor, $today );
+			// Its term ran out. It renewed only if SureCart has billed a new
+			// period since — an active subscription alone is not that.
+			if ( '' === (string) $last['ended_because'] && (string) $last['term_ends_on'] < $today ) {
+				self::renew( $last, $sold, $ref, $actor, $today, (string) $row['period_started_on'] );
 			}
 
 			return;
 		}
 
-		if ( Support::ACTIVE !== (string) $running['state'] || '' === (string) $running['surecart_ref'] ) {
-			return;
-		}
+		// By the date, not the stored state: a scheduled period is active once
+		// its day has come, and its row is never rewritten.
+		if ( null !== $sold && Support::ACTIVE === Support::state_on( $periods, $today ) ) {
+			$on = '' !== (string) $row['updated_on'] ? (string) $row['updated_on'] : $today;
 
-		if ( $active ) {
-			if ( null !== $sold ) {
-				$on = '' !== (string) $row['updated_on'] ? (string) $row['updated_on'] : $today;
-
-				PlanMoves::move( $running, $sold, $on, $actor, $ref );
-			}
-
-			return;
-		}
-
-		$on = '' !== (string) $row['ended_on'] ? (string) $row['ended_on'] : ( '' !== (string) $row['updated_on'] ? (string) $row['updated_on'] : $today );
-
-		if ( $on <= $today ) {
-			PlanMoves::cancel( $running, $on, $actor, $ref );
+			PlanMoves::move( $running, $sold, $on, $actor, $ref );
 		}
 	}
 
 	/**
-	 * Renews a site's term, and any it missed, up to today.
+	 * Acts on a subscription SureCart has ended, against the period it ended
+	 * — which may be one whose term has run out since, if the refresh was late.
 	 *
-	 * @param array<string, mixed>      $latest The period that ended with its term.
-	 * @param array<string, mixed>|null $sold   The package SureCart says they are on.
-	 * @param string                    $ref    The subscription's reference.
-	 * @param int                       $actor  Who it is done for.
-	 * @param string                    $today  YYYY-MM-DD.
+	 * @param array<int, array<string, mixed>> $periods The site's periods.
+	 * @param array<string, mixed>             $row     The subscription, normalised.
+	 * @param string                           $ref     The subscription's reference.
+	 * @param int                              $actor   Who it is done for.
+	 * @param string                           $today   YYYY-MM-DD.
 	 */
-	private static function renew( array $latest, ?array $sold, string $ref, int $actor, string $today ): void {
+	private static function ended( array $periods, array $row, string $ref, int $actor, string $today ): void {
+		$on = '' !== (string) $row['ended_on'] ? (string) $row['ended_on'] : ( '' !== (string) $row['updated_on'] ? (string) $row['updated_on'] : $today );
+
+		if ( $on > $today ) {
+			return;
+		}
+
+		$affected = Support::period_on( $periods, $on );
+
+		if ( array() !== $affected ) {
+			PlanMoves::cancel( $affected, $on, $actor, $ref );
+		}
+	}
+
+	/**
+	 * Renews a site's term, and any it missed, once SureCart has billed into it.
+	 *
+	 * @param array<string, mixed>      $latest     The period that ended with its term.
+	 * @param array<string, mixed>|null $sold       The package SureCart says they are on.
+	 * @param string                    $ref        The subscription's reference.
+	 * @param int                       $actor      Who it is done for.
+	 * @param string                    $today      YYYY-MM-DD.
+	 * @param string                    $billed_from YYYY-MM-DD, when SureCart's current billing period began.
+	 */
+	private static function renew( array $latest, ?array $sold, string $ref, int $actor, string $today, string $billed_from ): void {
 		$package = $sold;
 
 		if ( null === $package ) {
@@ -159,14 +197,15 @@ final class Plans {
 			$package = null === $version ? null : Packages::get( (string) $version['package_id'] );
 		}
 
-		if ( null === $package ) {
+		if ( null === $package || '' === $billed_from ) {
 			return;
 		}
 
 		for ( $i = 0; $i < PlanMoves::MOST_RENEWALS && (string) $latest['term_ends_on'] < $today; $i++ ) {
-			$row = PlanMoves::renew( $latest, $package, $actor, $ref );
+			$from = gmdate( 'Y-m-d', (int) strtotime( (string) $latest['term_ends_on'] . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 
-			if ( null === $row ) {
+			// SureCart has not billed into this term yet.
+			if ( $billed_from < $from || null === PlanMoves::renew( $latest, $package, $actor, $ref ) ) {
 				return;
 			}
 
@@ -180,7 +219,8 @@ final class Plans {
 
 	/**
 	 * Starts a site on a package for a new subscription, when the customer is
-	 * unmistakably one client with one site that has no support.
+	 * unmistakably one client with one site that has no support — running,
+	 * scheduled or otherwise still to come.
 	 *
 	 * @param array<string, mixed> $row     The subscription, normalised.
 	 * @param array<string, mixed> $package The catalogue package.
@@ -207,12 +247,21 @@ final class Plans {
 
 		$sites = ClientSites::for_client( (string) $clients[0]['id'] );
 
-		if ( 1 !== count( $sites ) || null !== Assignments::current( (string) $sites[0]['id'] ) ) {
+		if ( 1 !== count( $sites ) ) {
 			return;
 		}
 
 		$today = gmdate( 'Y-m-d', bwx_forge_now() );
-		$from  = '' !== (string) $row['started_on'] ? min( (string) $row['started_on'], $today ) : $today;
+
+		foreach ( Assignments::for_site( (string) $sites[0]['id'] ) as $period ) {
+			// Anything not yet over, a scheduled assignment included, is support
+			// this would start on top of.
+			if ( '' === (string) $period['ends_on'] || (string) $period['ends_on'] >= $today ) {
+				return;
+			}
+		}
+
+		$from = '' !== (string) $row['started_on'] ? min( (string) $row['started_on'], $today ) : $today;
 
 		PlanMoves::start( $sites[0], $package, $from, $actor, $ref );
 	}

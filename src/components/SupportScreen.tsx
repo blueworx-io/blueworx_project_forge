@@ -294,7 +294,7 @@ export function SupportScreen() {
             </div>
           </Panel>
 
-          { admin && <SureCartLink key={ answer.periods.find( ( p ) => p.state === 'active' )?.surecart_ref ?? '' } siteId={ siteId } current={ answer.periods.find( ( p ) => p.state === 'active' )?.surecart_ref ?? '' } covered={ Boolean( covered ) } disabled={ busy } onSaved={ landed } /> }
+          { admin && <SureCartLink key={ `${ siteId }:${ answer.surecart_ref ?? '' }` } siteId={ siteId } current={ answer.surecart_ref ?? '' } covered={ Boolean( covered ) } disabled={ busy } onSaved={ landed } /> }
 
           { answer.minimum_term?.started_on && (
             <p className="bwx-hint" data-testid="bwx-support-minimum-term">
@@ -362,7 +362,7 @@ function PlanChanges( { changes }: { changes: PlanChangeRow[] } ) {
       { changes.map( ( change ) => (
         <li key={ change.id } data-testid="bwx-support-plan-change" data-kind={ change.kind }>
           <span className="fk-mono">{ change.effective_on }</span> { change.reason }
-          { change.settle_hours > 0 && (
+          { change.settle_hours > 0 && undefined !== change.settle_amount && undefined !== change.currency && (
             <strong data-testid="bwx-support-plan-settle">{ ` To settle: ${ priceLabel( change.settle_amount, change.currency ) } for ${ hoursLabel( change.settle_hours ) } used beyond the new total.` }</strong>
           ) }
         </li>

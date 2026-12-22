@@ -128,7 +128,26 @@ final class Sync {
 		// #687. What SureCart did to the plans clients are on: upgrades,
 		// downgrades, renewals and cancellations become hours. A refresh that
 		// cannot read the ended ones still keeps the active ones' changes.
-		Plans::apply( $connection, array_values( $rows ), $token );
+		$problem = Plans::apply( $connection, array_values( $rows ), $token );
+
+		if ( '' !== $problem ) {
+			// The active ones are done; the ended ones were not read, so no
+			// cancellation was seen. Said, so the studio retries.
+			$error = sprintf(
+				/* translators: %s: what SureCart answered */
+				__( 'Cancellations could not be read, so none were applied: %s', 'blueworx-forge' ),
+				$problem
+			);
+
+			Connections::mark( (string) $connection['id'], false, $error, count( $rows ) );
+
+			return array(
+				'ok'    => false,
+				'count' => count( $rows ),
+				'error' => $error,
+			);
+		}
+
 		Connections::mark( (string) $connection['id'], true, '', count( $rows ) );
 
 		return array(
@@ -235,20 +254,22 @@ final class Sync {
 		return array(
 			// #687. What the plan sync reads: which price it is on now, and the
 			// days SureCart says it was started, last changed and ended.
-			'price_id'       => (string) ( $price['id'] ?? '' ),
-			'product_id'     => (string) ( $product['id'] ?? ( is_string( $price['product'] ?? null ) ? $price['product'] : '' ) ),
-			'started_on'     => self::day( (int) ( $subscription['created_at'] ?? 0 ) ),
-			'updated_on'     => self::day( (int) ( $subscription['updated_at'] ?? 0 ) ),
-			'ended_on'       => self::day( (int) ( $subscription['ended_at'] ?? ( $subscription['canceled_at'] ?? 0 ) ) ),
-			'id'             => (string) ( $subscription['id'] ?? '' ),
-			'status'         => (string) ( $subscription['status'] ?? '' ),
-			'customer_name'  => $name,
-			'customer_email' => (string) ( $customer['email'] ?? '' ),
-			'product_name'   => (string) ( $product['name'] ?? '' ),
-			'amount'         => (int) ( $price['amount'] ?? 0 ),
-			'currency'       => strtoupper( (string) ( $price['currency'] ?? '' ) ),
-			'interval'       => self::interval( (string) ( $price['recurring_interval'] ?? '' ), (int) ( $price['recurring_interval_count'] ?? 1 ) ),
-			'renews_on'      => $ends > 0 ? ( new DateTimeImmutable( '@' . $ends ) )->setTimezone( wp_timezone() )->format( 'Y-m-d' ) : '',
+			'price_id'          => (string) ( $price['id'] ?? '' ),
+			'product_id'        => (string) ( $product['id'] ?? ( is_string( $price['product'] ?? null ) ? $price['product'] : '' ) ),
+			'started_on'        => self::day( (int) ( $subscription['created_at'] ?? 0 ) ),
+			// When SureCart's current billing period began: the evidence a term renewed.
+			'period_started_on' => self::day( (int) ( $subscription['current_period_start_at'] ?? 0 ) ),
+			'updated_on'        => self::day( (int) ( $subscription['updated_at'] ?? 0 ) ),
+			'ended_on'          => self::day( (int) ( $subscription['ended_at'] ?? ( $subscription['canceled_at'] ?? 0 ) ) ),
+			'id'                => (string) ( $subscription['id'] ?? '' ),
+			'status'            => (string) ( $subscription['status'] ?? '' ),
+			'customer_name'     => $name,
+			'customer_email'    => (string) ( $customer['email'] ?? '' ),
+			'product_name'      => (string) ( $product['name'] ?? '' ),
+			'amount'            => (int) ( $price['amount'] ?? 0 ),
+			'currency'          => strtoupper( (string) ( $price['currency'] ?? '' ) ),
+			'interval'          => self::interval( (string) ( $price['recurring_interval'] ?? '' ), (int) ( $price['recurring_interval_count'] ?? 1 ) ),
+			'renews_on'         => $ends > 0 ? ( new DateTimeImmutable( '@' . $ends ) )->setTimezone( wp_timezone() )->format( 'Y-m-d' ) : '',
 		);
 	}
 
