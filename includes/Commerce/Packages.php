@@ -246,6 +246,38 @@ final class Packages {
 	}
 
 	/**
+	 * The name of another package on the shelf that already claims the same
+	 * SureCart price, or the same product where either has no price to tell
+	 * them apart; '' when the mapping is free. Two claims on one thing would
+	 * let the order of the catalogue decide what a client is moved to.
+	 *
+	 * @param string $package_id The package being mapped, or '' for a new one.
+	 * @param string $product_id SureCart's product id, or ''.
+	 * @param string $price_id   SureCart's price id, or ''.
+	 * @return string
+	 */
+	public static function link_conflict( string $package_id, string $product_id, string $price_id ): string {
+		$product_id = trim( $product_id );
+		$price_id   = trim( $price_id );
+
+		foreach ( self::all( Terms::ACTIVE ) as $other ) {
+			if ( (string) $other['id'] === $package_id ) {
+				continue;
+			}
+
+			$same_price   = '' !== $price_id && (string) $other['surecart_price_id'] === $price_id;
+			$same_product = '' !== $product_id && (string) $other['surecart_product_id'] === $product_id
+				&& ( '' === $price_id || '' === (string) $other['surecart_price_id'] );
+
+			if ( $same_price || $same_product ) {
+				return (string) $other['name'];
+			}
+		}
+
+		return '';
+	}
+
+	/**
 	 * Puts the catalogue in the given order.
 	 *
 	 * Anything left out keeps its place after everything named, in the order it

@@ -417,6 +417,11 @@ function SureCartLink( { siteId, current, covered, disabled, onSaved }: { siteId
             value={ chosen }
             options={ [
               { value: '', label: 'Not linked' },
+              // A subscription SureCart has ended is not in the active list, but the
+              // link is still saved, and must be shown so it can be kept or cleared.
+              ...( current && ! subscriptions.some( ( one ) => `${ one.connection_id }:${ one.external_id }` === current )
+                ? [ { value: current, label: 'Linked subscription (no longer active in SureCart)' } ]
+                : [] ),
               ...subscriptions.map( ( one ) => ( { value: `${ one.connection_id }:${ one.external_id }`, label: `${ one.customer_name } — ${ one.product_name }` } ) ),
             ] }
             onChange={ ( event ) => setChosen( event.target.value ) }

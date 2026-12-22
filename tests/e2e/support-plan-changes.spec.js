@@ -425,3 +425,115 @@ test('cancelling inside the minimum term is refused on the Support screen, with 
   await expect(page.getByTestId('bwx-support-notice')).toContainText('cannot be cancelled before', { timeout: 30_000 });
   await expect(page.getByTestId('bwx-support-state')).toHaveAttribute('data-state', 'active');
 });
+
+function daysOn(days) {
+  return iso(new Date(Date.now() + days * 86400000));
+}
+
+test('renewing closes the unused package hours, keeping what top-ups still hold', async () => {
+  const site = await siteOn('Rollover', growth, monthsAgo(13), 'sub_rollover');
+
+  // 40 bought as a top-up, still to run for a year; the package's 140 untouched.
+  const sold = await admin.api.post(`/client-sites/${site.id}/support/top-up`, { hours: 40, reason: 'Extra' });
+  expect(sold.status(), await sold.text()).toBe(200);
+
+  setSureCartSubscriptions([subscription('sub_rollover', `pri_growth_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+
+  // 180 became 40 + 140: the old 140 closed, the new year's 140 granted, the top-up kept.
+  expect(after.position.balance).toBe(180);
+  const expiry = after.ledger.find((entry) => 'expiry' === entry.event_type);
+  expect(expiry.hours).toBe(-140);
+  expect(expiry.reason).toContain('closed at renewal');
+});
+
+test('a period sold to a shared renewal date renews on that date, not the term\'s', async () => {
+  const until = daysOn(-10);
+  const where = await makeSite(admin.api, 'Shared date', RUN_ID);
+  const put = await admin.api.post(`/client-sites/${where.site.id}/support`, { package_version: growth.current.id, starts_on: monthsAgo(7), ends_on: until });
+  expect(put.status(), await put.text()).toBe(200);
+  await admin.api.post(`/client-sites/${where.site.id}/support/surecart`, { subscription: `${connection.id}:sub_shared` });
+
+  setSureCartSubscriptions([subscription('sub_shared', `pri_growth_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(where.site);
+
+  expect(after.periods).toHaveLength(2);
+  expect(after.periods[1].began_because).toBe('renewed');
+  expect(after.periods[1].starts_on).toBe(daysOn(-9));
+  expect(after.position.state).toBe('active');
+});
+
+test('a one-day pro-rata grant is not charged a month when it moves plan', async () => {
+  const where = await makeSite(admin.api, 'One day', RUN_ID);
+  const put = await admin.api.post(`/client-sites/${where.site.id}/support`, { package_version: growth.current.id, starts_on: TODAY, ends_on: daysOn(1) });
+  expect(put.status(), await put.text()).toBe(200);
+  await admin.api.post(`/client-sites/${where.site.id}/support/surecart`, { subscription: `${connection.id}:sub_oneday` });
+
+  setSureCartSubscriptions([subscription('sub_oneday', `pri_launch_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(where.site);
+
+  expect(after.plan_changes[0].settle_hours).toBe(0);
+  expect(after.position.balance).toBeGreaterThanOrEqual(0);
+});
+
+test('moving back and forth in one day is three moves, not one retried', async () => {
+  const site = await siteOn('Flipper', growth, monthsAgo(3), 'sub_flip');
+  const prices = [`pri_launch_${RUN_ID}`, `pri_growth_${RUN_ID}`, `pri_launch_${RUN_ID}`];
+
+  for (const price of prices) {
+    setSureCartSubscriptions([subscription('sub_flip', price)]);
+    await refresh();
+  }
+
+  const after = await support(site);
+
+  expect(after.plan_changes).toHaveLength(3);
+  expect(after.periods[after.periods.length - 1].package_name).toBe(`Launch ${RUN_ID}`);
+});
+
+test('a package scheduled for later survives a move in the meantime', async () => {
+  const site = await siteOn('Scheduled', growth, monthsAgo(3), 'sub_sched');
+  const later = await admin.api.post(`/client-sites/${site.id}/support`, { package_version: launch.current.id, starts_on: daysOn(30) });
+  expect(later.status(), await later.text()).toBe(200);
+
+  setSureCartSubscriptions([subscription('sub_sched', `pri_launch_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+  const scheduled = after.periods.find((period) => period.starts_on === daysOn(30));
+
+  expect(scheduled.ended_because).toBe('');
+  expect(scheduled.state).toBe('scheduled');
+});
+
+test('a subscription can pay for one site only, and a SureCart price for one package', async () => {
+  const first = await siteOn('Holder', growth, monthsAgo(1), 'sub_one');
+  const other = await makeSite(admin.api, 'Wanter', RUN_ID);
+  await admin.api.post(`/client-sites/${other.site.id}/support`, { package_version: growth.current.id, starts_on: TODAY });
+
+  const taken = await admin.api.post(`/client-sites/${other.site.id}/support/surecart`, { subscription: `${connection.id}:sub_one` });
+  expect(taken.status()).toBe(409);
+  expect((await taken.json()).code).toBe('bwx_forge_subscription_in_use');
+  expect((await support(first)).surecart_ref).toBe(`${connection.id}:sub_one`);
+
+  const twice = await admin.api.post('/packages', { name: `Twin ${RUN_ID}`, hours: 10, price: 100, currency: 'GBP', validity_months: 12, terms: '', surecart_price_id: `pri_growth_${RUN_ID}` });
+  expect(twice.status()).toBe(409);
+  expect((await twice.json()).code).toBe('bwx_forge_surecart_mapping_taken');
+});
+
+test('a date that is not a date cannot get past the minimum term', async () => {
+  const where = await makeSite(admin.api, 'Bad date', RUN_ID);
+  await admin.api.post(`/client-sites/${where.site.id}/support`, { package_version: growth.current.id, starts_on: TODAY });
+
+  const refused = await admin.api.post(`/client-sites/${where.site.id}/support/cancel`, { from: '1999-13-45' });
+
+  expect(refused.status()).toBe(400);
+  expect((await refused.json()).code).toBe('bwx_forge_invalid_date');
+  expect((await support(where.site)).position.state).toBe('active');
+});

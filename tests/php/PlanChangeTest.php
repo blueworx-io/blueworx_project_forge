@@ -80,6 +80,15 @@ final class PlanChangeTest extends TestCase {
 		self::assertSame( -7.67, $change['adjustment'] );
 	}
 
+	public function test_pro_rata_support_is_worked_out_by_the_day_not_the_month(): void {
+		// One day left of a pro-rata grant of 0.5 hours: a thirtieth of a month, not a month.
+		$change = PlanChange::recalculate( 0.5, $this->growth(), $this->launch(), '2026-12-04', '2026-12-04', true );
+
+		self::assertEqualsWithDelta( 0.0329, $change['months_left'], 0.0001 );
+		self::assertSame( -0.25, $change['adjustment'] );
+		self::assertSame( 0.25, $change['year_after'] );
+	}
+
 	public function test_the_reason_says_what_happened_in_plain_english(): void {
 		$change = PlanChange::recalculate( 140.0, $this->growth(), $this->launch(), '2026-12-04', '2027-09-03' );
 

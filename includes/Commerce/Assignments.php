@@ -170,7 +170,9 @@ final class Assignments {
 	 * @return array<string, mixed>|null The new period, or null.
 	 */
 	public static function change_package( array $running, array $version, string $from, float $year_hours, int $actor ): ?array {
-		self::close_open_on( (string) $running['client_site_id'], $from, Support::REPLACED );
+		// Only the period being left. A package already scheduled for later is
+		// cover somebody agreed and hours already granted, and stays.
+		self::close_one( $running, $from, Support::REPLACED );
 
 		return self::open(
 			$running,
@@ -185,6 +187,47 @@ final class Assignments {
 			),
 			$actor
 		);
+	}
+
+	/**
+	 * Closes one period the day before a date.
+	 *
+	 * @param array<string, mixed> $period  The period.
+	 * @param string               $from    YYYY-MM-DD, when the next one starts.
+	 * @param string               $because One of {@see Support::ENDINGS}.
+	 * @return bool
+	 */
+	private static function close_one( array $period, string $from, string $because ): bool {
+		global $wpdb;
+
+		$changes = array(
+			'ends_on'        => gmdate( 'Y-m-d', (int) strtotime( $from . ' 00:00:00 UTC' ) - DAY_IN_SECONDS ),
+			'ended_because'  => $because,
+			'updated_at'     => bwx_forge_now(),
+			'record_version' => (int) $period['record_version'] + 1,
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
+		return false !== $wpdb->update( Schema::site_packages_table(), $changes, array( 'id' => $period['id'] ), Formats::for_row( $changes ), array( '%s' ) );
+	}
+
+	/**
+	 * The site a SureCart subscription currently pays for, if any (#687).
+	 *
+	 * @param string $ref The subscription's reference.
+	 * @return string The site id, or '' when no site is linked to it now.
+	 */
+	public static function site_for_ref( string $ref ): string {
+		$latest = self::latest_for_ref( $ref );
+
+		if ( null === $latest ) {
+			return '';
+		}
+
+		$periods = self::for_site( (string) $latest['client_site_id'] );
+		$last    = end( $periods );
+
+		return false !== $last && (string) $last['surecart_ref'] === $ref ? (string) $latest['client_site_id'] : '';
 	}
 
 	/**
@@ -463,7 +506,7 @@ final class Assignments {
 				'hours_granted'      => 0.0,
 				'price_charged'      => 0,
 				'currency'           => (string) $from['currency'],
-				'prorated'           => 0,
+				'prorated'           => ! empty( $from['prorated'] ) ? 1 : 0,
 				'note'               => '',
 				'surecart_ref'       => (string) ( $from['surecart_ref'] ?? '' ),
 				'created_at'         => $now,

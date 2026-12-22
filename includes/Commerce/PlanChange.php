@@ -82,17 +82,31 @@ final class PlanChange {
 	}
 
 	/**
+	 * The months left, to a fraction, for a period sold pro-rata: its hours were
+	 * worked out by the day, so what is left is too — a single day left is a
+	 * thirtieth of a month, not a month.
+	 *
+	 * @param string $effective YYYY-MM-DD the change applies.
+	 * @param string $ends_on   YYYY-MM-DD, the last day of the cover.
+	 * @return float
+	 */
+	public static function months_left_by_days( string $effective, string $ends_on ): float {
+		return round( ProRata::days( $effective, $ends_on ) / 30.4375, 4 );
+	}
+
+	/**
 	 * The year after a change of package.
 	 *
 	 * @param float                $granted      Hours the term has been given so far, adjustments included.
 	 * @param array<string, mixed> $from         The package version being left.
 	 * @param array<string, mixed> $to           The package version being moved to.
 	 * @param string               $effective    YYYY-MM-DD the change applies.
-	 * @param string               $term_ends_on YYYY-MM-DD, the last day of the term.
-	 * @return array{months_left: int, adjustment: float, year_before: float, year_after: float}
+	 * @param string               $term_ends_on YYYY-MM-DD, the last day of the cover.
+	 * @param bool                 $prorated     Whether the hours were sold pro-rata, so the months left are counted by the day.
+	 * @return array{months_left: int|float, adjustment: float, year_before: float, year_after: float}
 	 */
-	public static function recalculate( float $granted, array $from, array $to, string $effective, string $term_ends_on ): array {
-		$left       = self::months_left( $effective, $term_ends_on );
+	public static function recalculate( float $granted, array $from, array $to, string $effective, string $term_ends_on, bool $prorated = false ): array {
+		$left       = $prorated ? self::months_left_by_days( $effective, $term_ends_on ) : self::months_left( $effective, $term_ends_on );
 		$adjustment = round( $left * ( self::monthly_hours( $to ) - self::monthly_hours( $from ) ), 2 );
 
 		return array(

@@ -143,6 +143,12 @@ final class PackagesController {
 			return Errors::rest( 'invalid_package', $reason, 400 );
 		}
 
+		$taken = self::mapping_taken( $request, '' );
+
+		if ( null !== $taken ) {
+			return $taken;
+		}
+
 		$package = Packages::create( $terms, get_current_user_id() );
 
 		if ( null === $package ) {
@@ -194,6 +200,12 @@ final class PackagesController {
 
 		if ( '' !== $reason ) {
 			return Errors::rest( 'invalid_package', $reason, 400 );
+		}
+
+		$taken = self::mapping_taken( $request, $package_id );
+
+		if ( null !== $taken ) {
+			return $taken;
 		}
 
 		$package = Packages::revise( $package_id, $terms, get_current_user_id() );
@@ -308,6 +320,35 @@ final class PackagesController {
 			'hours_per'       => sanitize_key( (string) ( $body['hours_per'] ?? 'year' ) ),
 			'price_per'       => sanitize_key( (string) ( $body['price_per'] ?? 'year' ) ),
 			'terms'           => sanitize_textarea_field( (string) ( $body['terms'] ?? '' ) ),
+		);
+	}
+
+	/**
+	 * The refusal for a SureCart mapping another package already holds, or
+	 * null when it is free or none was sent.
+	 *
+	 * @param WP_REST_Request $request    Request.
+	 * @param string          $package_id The package being saved, or '' for a new one.
+	 * @return \WP_Error|null
+	 */
+	private static function mapping_taken( WP_REST_Request $request, string $package_id ): ?\WP_Error {
+		$body = (array) $request->get_json_params();
+
+		if ( ! array_key_exists( 'surecart_product_id', $body ) && ! array_key_exists( 'surecart_price_id', $body ) ) {
+			return null;
+		}
+
+		$other = Packages::link_conflict(
+			$package_id,
+			sanitize_text_field( (string) ( $body['surecart_product_id'] ?? '' ) ),
+			sanitize_text_field( (string) ( $body['surecart_price_id'] ?? '' ) )
+		);
+
+		return '' === $other ? null : Errors::rest(
+			'surecart_mapping_taken',
+			/* translators: %s: another package's name */
+			sprintf( __( '%s is already sold as that SureCart product or price. Each can belong to one package.', 'blueworx-forge' ), $other ),
+			409
 		);
 	}
 

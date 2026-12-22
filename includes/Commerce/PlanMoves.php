@@ -121,7 +121,9 @@ final class PlanMoves {
 		// has applied it, so it is already true.
 		$today     = gmdate( 'Y-m-d', bwx_forge_now() );
 		$effective = max( (string) $running['starts_on'], min( $effective, $today ) );
-		$key       = $ref . '|move|' . $effective . '|' . $to['package_id'];
+		// Tied to the period being left as well as the date and the destination,
+		// so a move back and forth in one day is not taken for a retry of the first.
+		$key = $ref . '|move|' . $effective . '|' . $running['id'] . '|' . $to['package_id'];
 
 		if ( PlanChanges::exists( $key ) ) {
 			return null;
@@ -133,7 +135,7 @@ final class PlanMoves {
 		 * it granted stop there, so the adjustment must too.
 		 */
 		$ends    = '' !== (string) $running['ends_on'] ? (string) $running['ends_on'] : (string) $running['term_ends_on'];
-		$calc    = PlanChange::recalculate( self::granted_in_term( $site, (string) $running['term_ends_on'] ), $from, $to, $effective, $ends );
+		$calc    = PlanChange::recalculate( self::granted_in_term( $site, (string) $running['term_ends_on'] ), $from, $to, $effective, $ends, ! empty( $running['prorated'] ) );
 		$landing = PlanChange::land( (float) $calc['adjustment'], Ledger::balance( $site ) );
 		$settle  = PlanChange::settle_amount( (float) $landing['settle_hours'], $to );
 		$reason  = PlanChange::reason( (string) $from['name'], (string) $to['name'], $effective, $calc );
@@ -192,7 +194,9 @@ final class PlanMoves {
 	 * @return array<string, mixed>|null The history row, or null.
 	 */
 	public static function renew( array $latest, array $package, int $actor, string $ref ): ?array {
-		$from    = gmdate( 'Y-m-d', (int) strtotime( (string) $latest['term_ends_on'] . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
+		// From the day after the cover ended: the shared renewal date a period
+		// was sold to (COMM-1) where there is one, else the term's own end.
+		$from    = gmdate( 'Y-m-d', (int) strtotime( self::cover_ends( $latest ) . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 		$key     = $ref . '|renew|' . $from;
 		$version = Packages::current_version( (string) $package['id'] );
 
@@ -230,6 +234,29 @@ final class PlanMoves {
 				);
 
 				if ( null === $claimed ) {
+					return null;
+				}
+
+				// No rollover of unused package hours at renewal (COMM-4); top-ups
+				// keep to their own expiry.
+				$unused = self::unused_package_hours( (string) $latest['client_site_id'], $from );
+
+				if ( $unused > 0 && null === Ledger::append(
+					array(
+						'client_site_id' => (string) $latest['client_site_id'],
+						'event_type'     => Entries::EXPIRY,
+						'hours'          => $unused,
+						'source_type'    => 'plan-change',
+						'source_id'      => (string) $latest['client_site_id'],
+						'reason'         => sprintf(
+							/* translators: %s: hours */
+							__( 'Unused hours from the last term closed at renewal: %s.', 'blueworx-forge' ),
+							PlanChange::figure( $unused )
+						),
+						'actor'          => $actor,
+						'occurred_at'    => (int) strtotime( $from . ' 00:00:00 UTC' ),
+					)
+				) ) {
 					return null;
 				}
 
@@ -335,6 +362,47 @@ final class PlanMoves {
 		// phpcs:enable
 
 		return $done;
+	}
+
+	/**
+	 * The last day a period covers: the date it was sold to, or its term's end.
+	 *
+	 * @param array<string, mixed> $period The period.
+	 * @return string YYYY-MM-DD.
+	 */
+	public static function cover_ends( array $period ): string {
+		return '' !== (string) $period['ends_on'] ? (string) $period['ends_on'] : (string) $period['term_ends_on'];
+	}
+
+	/**
+	 * The package hours still unspent, which a renewal closes: the balance less
+	 * what is still unexpired top-up. Top-ups expire sooner than package hours,
+	 * which never do, so they are drawn on first (COMM-4) and what has been
+	 * used comes off them before it comes off the package.
+	 *
+	 * @param string $client_site_id The site.
+	 * @param string $on             YYYY-MM-DD the renewal applies.
+	 * @return float
+	 */
+	public static function unused_package_hours( string $client_site_id, string $on ): float {
+		$at      = (int) strtotime( $on . ' 00:00:00 UTC' );
+		$added   = 0.0;
+		$top_ups = 0.0;
+		$balance = Ledger::balance( $client_site_id );
+
+		foreach ( Ledger::for_site( $client_site_id ) as $entry ) {
+			if ( in_array( (string) $entry['event_type'], array( Entries::ALLOCATION, Entries::TOP_UP, Entries::ROLLOVER ), true ) ) {
+				$added += (float) $entry['hours'];
+			}
+
+			if ( Entries::TOP_UP === (string) $entry['event_type'] && ( 0 === (int) $entry['expires_at'] || (int) $entry['expires_at'] > $at ) ) {
+				$top_ups += (float) $entry['hours'];
+			}
+		}
+
+		$top_ups_left = max( 0.0, $top_ups - max( 0.0, $added - $balance ) );
+
+		return max( 0.0, round( $balance - $top_ups_left, 2 ) );
 	}
 
 	/**

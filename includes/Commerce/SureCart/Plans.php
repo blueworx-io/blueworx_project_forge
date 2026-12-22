@@ -13,6 +13,7 @@ use Blueworx\Forge\Commerce\Assignments;
 use Blueworx\Forge\Commerce\Packages;
 use Blueworx\Forge\Commerce\PlanMoves;
 use Blueworx\Forge\Commerce\Support;
+use Blueworx\Forge\Commerce\Terms;
 use Blueworx\Forge\Tenancy\Clients;
 use Blueworx\Forge\Tenancy\ClientSites;
 
@@ -59,14 +60,17 @@ final class Plans {
 			return '';
 		}
 
-		$packages = Packages::all();
+		// What is on the shelf: a retired package is not sold or moved to, though
+		// clients already on it carry on.
+		$packages = Packages::all( Terms::ACTIVE );
 		$mapped   = array_filter(
 			$packages,
 			static fn( array $one ): bool => '' !== (string) $one['surecart_price_id'] || '' !== (string) $one['surecart_product_id']
 		);
 
-		// Nothing is linked to SureCart yet, so there is nothing to follow.
-		if ( array() === $mapped ) {
+		// Nothing is linked to SureCart, either way round, so nothing to follow.
+		// A cancellation needs no mapping, so existing links are still followed.
+		if ( array() === $mapped && ! Assignments::has_links() ) {
 			return '';
 		}
 
@@ -139,7 +143,7 @@ final class Plans {
 		if ( array() === $running ) {
 			// Its term ran out. It renewed only if SureCart has billed a new
 			// period since — an active subscription alone is not that.
-			if ( '' === (string) $last['ended_because'] && (string) $last['term_ends_on'] < $today ) {
+			if ( '' === (string) $last['ended_because'] && PlanMoves::cover_ends( $last ) < $today ) {
 				self::renew( $last, $sold, $ref, $actor, $today, (string) $row['period_started_on'] );
 			}
 
@@ -201,8 +205,8 @@ final class Plans {
 			return;
 		}
 
-		for ( $i = 0; $i < PlanMoves::MOST_RENEWALS && (string) $latest['term_ends_on'] < $today; $i++ ) {
-			$from = gmdate( 'Y-m-d', (int) strtotime( (string) $latest['term_ends_on'] . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
+		for ( $i = 0; $i < PlanMoves::MOST_RENEWALS && PlanMoves::cover_ends( $latest ) < $today; $i++ ) {
+			$from = gmdate( 'Y-m-d', (int) strtotime( PlanMoves::cover_ends( $latest ) . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 
 			// SureCart has not billed into this term yet.
 			if ( $billed_from < $from || null === PlanMoves::renew( $latest, $package, $actor, $ref ) ) {
@@ -252,16 +256,16 @@ final class Plans {
 		}
 
 		$today = gmdate( 'Y-m-d', bwx_forge_now() );
+		$from  = '' !== (string) $row['started_on'] ? min( (string) $row['started_on'], $today ) : $today;
 
 		foreach ( Assignments::for_site( (string) $sites[0]['id'] ) as $period ) {
-			// Anything not yet over, a scheduled assignment included, is support
-			// this would start on top of.
-			if ( '' === (string) $period['ends_on'] || (string) $period['ends_on'] >= $today ) {
+			// Cover recorded from the day this would start, or after it — running,
+			// scheduled, or a period that has since lapsed — is cover this would
+			// start on top of, and grant the same days twice.
+			if ( '' === (string) $period['ends_on'] || (string) $period['ends_on'] >= $from ) {
 				return;
 			}
 		}
-
-		$from = '' !== (string) $row['started_on'] ? min( (string) $row['started_on'], $today ) : $today;
 
 		PlanMoves::start( $sites[0], $package, $from, $actor, $ref );
 	}

@@ -479,7 +479,13 @@ final class SupportController {
 			return Boundary::absent( 'client_site' );
 		}
 
-		$body    = (array) $request->get_json_params();
+		$body = (array) $request->get_json_params();
+		$bad  = self::bad_date( $body );
+
+		if ( null !== $bad ) {
+			return $bad;
+		}
+
 		$stopped = Assignments::suspend(
 			(string) $site['id'],
 			self::from( $body ),
@@ -507,6 +513,12 @@ final class SupportController {
 		}
 
 		$body = (array) $request->get_json_params();
+		$bad  = self::bad_date( $body );
+
+		if ( null !== $bad ) {
+			return $bad;
+		}
+
 		$back = Assignments::resume( (string) $site['id'], self::from( $body ), get_current_user_id() );
 
 		return null === $back ? self::refused() : rest_ensure_response( self::answer( $site ) );
@@ -528,7 +540,15 @@ final class SupportController {
 			return Boundary::absent( 'client_site' );
 		}
 
-		$body    = (array) $request->get_json_params();
+		$body = (array) $request->get_json_params();
+		$bad  = self::bad_date( $body );
+
+		// A date that does not parse as one must not slip past the minimum
+		// term below and then be read by the write as something earlier.
+		if ( null !== $bad ) {
+			return $bad;
+		}
+
 		$from    = self::from( $body );
 		$started = MinimumTerm::started_on( Assignments::for_site( (string) $site['id'] ) );
 
@@ -562,6 +582,12 @@ final class SupportController {
 
 		$body = (array) $request->get_json_params();
 		$ref  = sanitize_text_field( (string) ( $body['subscription'] ?? '' ) );
+		$user = '' === $ref ? '' : Assignments::site_for_ref( $ref );
+
+		// One subscription pays for one site; moving it is unlinking it first.
+		if ( '' !== $user && (string) $site['id'] !== $user ) {
+			return Errors::rest( 'subscription_in_use', __( 'That subscription already pays for another site. Unlink it there first.', 'blueworx-forge' ), 409 );
+		}
 
 		return Assignments::link( (string) $site['id'], $ref ) ? rest_ensure_response( self::answer( $site ) ) : self::refused();
 	}
@@ -642,6 +668,25 @@ final class SupportController {
 	}
 
 	/* ------------------------------------------------------------ private */
+
+	/**
+	 * The refusal for a date that is not a real YYYY-MM-DD, or null when it is
+	 * one or none was sent.
+	 *
+	 * @param array<string, mixed> $body The request body.
+	 * @return \WP_Error|null
+	 */
+	private static function bad_date( array $body ): ?\WP_Error {
+		$from = sanitize_text_field( (string) ( $body['from'] ?? '' ) );
+
+		if ( '' === $from ) {
+			return null;
+		}
+
+		$real = 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $from, $m ) && checkdate( (int) $m[2], (int) $m[3], (int) $m[1] );
+
+		return $real ? null : Errors::rest( 'invalid_date', __( 'Give the date as YYYY-MM-DD.', 'blueworx-forge' ), 400 );
+	}
 
 	/**
 	 * The date an action takes effect from, defaulting to today — as the
