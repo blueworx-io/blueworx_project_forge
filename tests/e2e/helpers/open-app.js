@@ -9,7 +9,7 @@ import { test, expect } from '@playwright/test';
 // is slow shows the app a little later; a page the server answered badly (an
 // error page, a database that was busy at that moment) never will, and waiting
 // longer on it is waiting for nothing. So the first wait is shorter, and when it
-// runs out the page is asked for again once. The long wait is kept for the
+// runs out the page is asked for again once (the navigation itself included). The long wait is kept for the
 // second ask, so an app that really cannot load still fails.
 //
 // What happened is written into the test's report (the annotation on a test
@@ -57,21 +57,29 @@ function watch(page) {
 export async function openApp(page, path = '/blueworx-forge/', { firstWait = FIRST_WAIT, secondWait = SECOND_WAIT } = {}) {
   const ready = page.getByTestId('bwx-forge-ready');
   const describe = watch(page);
-  const response = await page.goto(path);
+  let response;
+  let failure;
 
+  // The page's own answer is inside the first wait too: a server that resets
+  // the connection or never answers is the same as one that answers with
+  // something that is not the app.
   try {
+    response = await page.goto(path, { timeout: firstWait });
     await expect(ready).toBeVisible({ timeout: firstWait });
 
     return;
-  } catch {
-    // Fall through and ask again, having written down what was seen.
+  } catch (error) {
+    failure = error;
   }
 
-  const first = await describe(response);
+  const reason = String(failure?.message ?? failure).split('\n')[0];
+  const first = [await describe(response), `first attempt: ${reason}`].join('\n');
 
   test.info().annotations.push({ type: 'the app did not load the first time', description: first });
   console.warn(`The app did not load the first time.\n${first}`);
 
-  await page.reload();
+  // Asked for afresh, not reloaded: after a failed navigation there may be no
+  // page to reload.
+  await page.goto(path, { timeout: secondWait });
   await expect(ready, `the app did not load, even asked for twice. The first time:\n${first}`).toBeVisible({ timeout: secondWait });
 }

@@ -220,13 +220,18 @@ export function summary(specs, runners) {
 }
 
 /**
- * How long each spec took, in seconds, from a Playwright JSON report: from the
- * moment its first test started to the moment its last one ended. The span, not
- * the tests' own durations, so the work a spec does before its first test
- * (`beforeAll`) is in it. Right for a run with one worker, which is how the suite runs.
+ * How long each spec took, in seconds, from a Playwright JSON report.
+ *
+ * The report has no times for `beforeAll` and `afterAll` (they are not in a
+ * test's duration, and the report lists no hook steps), and for a spec that
+ * signs in and makes its site once, that is most of its time. So each test is
+ * given the time since the one before it on the same worker ended: its own
+ * duration, plus whatever ran between the two (the spec's `beforeAll`, a new
+ * worker starting). A spec's `afterAll` lands on whatever runs next, which is
+ * a small error beside the setup it is not missing.
  */
 export function spans(report) {
-  const found = new Map();
+  const results = [];
 
   const visit = (suite) => {
     for (const spec of suite.specs ?? []) {
@@ -234,10 +239,8 @@ export function spans(report) {
         // Every attempt: a retry is time the runner really spent.
         for (const result of test.results ?? []) {
           const start = Date.parse(result.startTime);
-          const end = start + result.duration;
-          const seen = found.get(spec.file) ?? { start: Infinity, end: -Infinity };
 
-          found.set(spec.file, { start: Math.min(seen.start, start), end: Math.max(seen.end, end) });
+          results.push({ file: spec.file, worker: result.workerIndex ?? 0, start, end: start + result.duration });
         }
       }
     }
@@ -251,7 +254,17 @@ export function spans(report) {
     visit(suite);
   }
 
-  return new Map([...found].map(([file, { start, end }]) => [file, Math.round((end - start) / 100) / 10]));
+  const found = new Map();
+  const endedAt = new Map();
+
+  for (const result of results.sort((a, b) => a.start - b.start)) {
+    const since = Math.min(endedAt.get(result.worker) ?? result.start, result.start);
+
+    found.set(result.file, (found.get(result.file) ?? 0) + (result.end - since));
+    endedAt.set(result.worker, result.end);
+  }
+
+  return new Map([...found].map(([file, ms]) => [file, Math.round(ms / 100) / 10]));
 }
 
 function show(runners) {

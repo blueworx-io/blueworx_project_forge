@@ -1,52 +1,73 @@
 import { test, expect } from '@playwright/test';
-import { signIn } from '../helpers/sign-in.js';
 import { openApp } from './helpers/open-app.js';
 
 // #749. A spec's wait for the app asks for the page a second time when the
-// first answer is not the app, and says what the first one was.
+// first answer is not the app, and says what the first one was. Every answer
+// here is served from the test itself, so this checks the helper and not how
+// fast WordPress is that day.
 
-test('a page that is not the app is asked for again, and what it said is written down', async ({ page }) => {
-  await signIn(page);
+const APP = '<html><head><title>Forge</title></head><body><div data-testid="bwx-forge-ready">Forge</div></body></html>';
+const ERROR_PAGE = '<html><head><title>Error</title></head><body><p>The database is busy.</p></body></html>';
+const NOTE = 'the app did not load the first time';
+const WAITS = { firstWait: 2000, secondWait: 5000 };
 
-  // The first answer is an error page, as the server gives one when it cannot
-  // reach its database at that moment; every later one is the real page.
-  let asked = 0;
+/** Serves the app page from the answers given, in turn; the last one repeats. */
+async function serve(page, ...answers) {
+  const state = { asked: 0 };
 
   await page.route('**/blueworx-forge/', async (route) => {
-    asked += 1;
+    const answer = answers[Math.min(state.asked, answers.length - 1)];
 
-    if (1 === asked) {
-      await route.fulfill({ status: 500, contentType: 'text/html', body: '<html><head><title>Error</title></head><body><p>The database is busy.</p></body></html>' });
+    state.asked += 1;
 
-      return;
+    if ('reset' === answer) {
+      await route.abort('connectionreset');
+    } else if (APP === answer) {
+      await route.fulfill({ status: 200, contentType: 'text/html', body: answer });
+    } else {
+      await route.fulfill({ status: 500, contentType: 'text/html', body: answer });
     }
-
-    await route.continue();
   });
 
-  await openApp(page, '/blueworx-forge/', { firstWait: 3000, secondWait: 60_000 });
+  return state;
+}
+
+const notes = () => test.info().annotations.filter((one) => NOTE === one.type);
+
+test('a page that is not the app is asked for again, and what it said is written down', async ({ page }) => {
+  const state = await serve(page, ERROR_PAGE, APP);
+
+  await openApp(page, '/blueworx-forge/', WAITS);
 
   await expect(page.getByTestId('bwx-forge-ready')).toBeVisible();
-  expect(asked, 'the page was asked for twice').toBeGreaterThanOrEqual(2);
+  expect(state.asked).toBe(2);
+  expect(notes()).toHaveLength(1);
+  expect(notes()[0].description).toContain('500');
+  expect(notes()[0].description).toContain('The database is busy.');
+});
 
-  const note = test.info().annotations.find((one) => 'the app did not load the first time' === one.type);
+test('a connection the server resets is asked for again, and written down', async ({ page }) => {
+  const state = await serve(page, 'reset', APP);
 
-  expect(note?.description).toContain('500');
-  expect(note?.description).toContain('The database is busy.');
+  await openApp(page, '/blueworx-forge/', WAITS);
+
+  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible();
+  expect(state.asked).toBe(2);
+  expect(notes()).toHaveLength(1);
+  expect(notes()[0].description).toContain('first attempt:');
 });
 
 test('a page that loads is asked for once, and nothing is written down', async ({ page }) => {
-  await signIn(page);
-
-  let asked = 0;
-
-  await page.route('**/blueworx-forge/', async (route) => {
-    asked += 1;
-    await route.continue();
-  });
+  const state = await serve(page, APP);
 
   await openApp(page);
 
-  expect(asked).toBe(1);
-  expect(test.info().annotations.filter((one) => 'the app did not load the first time' === one.type)).toHaveLength(0);
+  expect(state.asked).toBe(1);
+  expect(notes()).toHaveLength(0);
+});
+
+test('a page that never loads still fails, and says what the first answer was', async ({ page }) => {
+  await serve(page, ERROR_PAGE);
+
+  await expect(openApp(page, '/blueworx-forge/', WAITS)).rejects.toThrow(/even asked for twice[\s\S]*The database is busy\./);
 });

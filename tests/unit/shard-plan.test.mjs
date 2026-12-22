@@ -121,19 +121,21 @@ test('the real suite is split to within a minute of the average', () => {
   }
 });
 
-test('spans measures a spec from its first test starting to its last ending', () => {
+test('spans gives each test the time since the last one on its worker ended, so setup between them is counted', () => {
   const report = {
     suites: [{
       specs: [],
       suites: [{
         specs: [
-          { file: 'x.spec.js', tests: [{ results: [{ startTime: '2026-01-01T00:00:10.000Z', duration: 5000 }] }] },
-          { file: 'x.spec.js', tests: [{ results: [{ startTime: '2026-01-01T00:00:20.000Z', duration: 10000 }] }] },
-          { file: 'y.spec.js', tests: [{ results: [{ startTime: '2026-01-01T00:01:00.000Z', duration: 2500 }] }] },
+          { file: 'x.spec.js', tests: [{ results: [{ workerIndex: 0, startTime: '2026-01-01T00:00:10.000Z', duration: 5000 }] }] },
+          { file: 'x.spec.js', tests: [{ results: [{ workerIndex: 0, startTime: '2026-01-01T00:00:20.000Z', duration: 10000 }] }] },
+          { file: 'y.spec.js', tests: [{ results: [{ workerIndex: 0, startTime: '2026-01-01T00:01:00.000Z', duration: 2500 }] }] },
         ],
       }],
     }],
   };
 
-  assert.deepEqual([...spans(report)], [['x.spec.js', 20], ['y.spec.js', 2.5]]);
+  // x: 5 s, then 15 s (its 10 s test, and the 5 s before it started). y began
+  // 30 s after x ended: its own 2.5 s and the 30 s of setup before it.
+  assert.deepEqual([...spans(report)], [['x.spec.js', 20], ['y.spec.js', 32.5]]);
 });
