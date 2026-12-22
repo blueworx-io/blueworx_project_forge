@@ -135,7 +135,7 @@ final class PlanMoves {
 		 * it granted stop there, so the adjustment must too.
 		 */
 		$ends    = '' !== (string) $running['ends_on'] ? (string) $running['ends_on'] : (string) $running['term_ends_on'];
-		$calc    = PlanChange::recalculate( self::granted_in_term( $site, (string) $running['term_ends_on'] ), $from, $to, $effective, $ends, ! empty( $running['prorated'] ) );
+		$calc    = PlanChange::recalculate( self::granted_in_term( $site, (string) $running['term_ends_on'] ), $from, $to, $effective, $ends, ! empty( $running['prorated'] ) ? self::term_days( $site, $from, (string) $running['term_ends_on'] ) : 0 );
 		$landing = PlanChange::land( (float) $calc['adjustment'], Ledger::balance( $site ) );
 		$settle  = PlanChange::settle_amount( (float) $landing['settle_hours'], $to );
 		$reason  = PlanChange::reason( (string) $from['name'], (string) $to['name'], $effective, $calc );
@@ -237,10 +237,31 @@ final class PlanMoves {
 					return null;
 				}
 
-				// No rollover of unused package hours at renewal (COMM-4); top-ups
-				// keep to their own expiry.
+				// What is unused is worked out from the ledger as it stood on the day
+				// of renewal, before the new term's hours are added to it.
 				$unused = self::unused_package_hours( (string) $latest['client_site_id'], $from );
 
+				$period = Assignments::assign(
+					array(
+						'client_site_id'     => (string) $latest['client_site_id'],
+						'client_id'          => (string) $latest['client_id'],
+						'package_version_id' => (string) $version['id'],
+						'starts_on'          => $from,
+						'surecart_ref'       => $ref,
+						'reason'             => $reason,
+					),
+					$actor,
+					Support::RENEWED
+				);
+
+				if ( null === $period ) {
+					return null;
+				}
+
+				// No rollover of unused package hours at renewal (COMM-4); top-ups
+				// keep to their own expiry. Closed once the new term's hours are in,
+				// so the balance can always cover it, and dated the renewal day, so
+				// nothing added after that day is touched.
 				if ( $unused > 0 && null === Ledger::append(
 					array(
 						'client_site_id' => (string) $latest['client_site_id'],
@@ -260,20 +281,7 @@ final class PlanMoves {
 					return null;
 				}
 
-				$period = Assignments::assign(
-					array(
-						'client_site_id'     => (string) $latest['client_site_id'],
-						'client_id'          => (string) $latest['client_id'],
-						'package_version_id' => (string) $version['id'],
-						'starts_on'          => $from,
-						'surecart_ref'       => $ref,
-						'reason'             => $reason,
-					),
-					$actor,
-					Support::RENEWED
-				);
-
-				return null === $period ? null : $claimed;
+				return $claimed;
 			}
 		);
 	}
@@ -375,34 +383,35 @@ final class PlanMoves {
 	}
 
 	/**
-	 * The package hours still unspent, which a renewal closes: the balance less
-	 * what is still unexpired top-up. Top-ups expire sooner than package hours,
-	 * which never do, so they are drawn on first (COMM-4) and what has been
-	 * used comes off them before it comes off the package.
+	 * The package hours still unspent on a date, which a renewal closes.
 	 *
 	 * @param string $client_site_id The site.
 	 * @param string $on             YYYY-MM-DD the renewal applies.
 	 * @return float
 	 */
 	public static function unused_package_hours( string $client_site_id, string $on ): float {
-		$at      = (int) strtotime( $on . ' 00:00:00 UTC' );
-		$added   = 0.0;
-		$top_ups = 0.0;
-		$balance = Ledger::balance( $client_site_id );
+		return PlanChange::unused_package_hours( Ledger::for_site( $client_site_id ), (int) strtotime( $on . ' 00:00:00 UTC' ) );
+	}
 
-		foreach ( Ledger::for_site( $client_site_id ) as $entry ) {
-			if ( in_array( (string) $entry['event_type'], array( Entries::ALLOCATION, Entries::TOP_UP, Entries::ROLLOVER ), true ) ) {
-				$added += (float) $entry['hours'];
-			}
+	/**
+	 * The days in a full term, measured as a pro-rata grant measures them: from
+	 * the day the term first began, for the months it runs.
+	 *
+	 * @param string               $client_site_id The site.
+	 * @param array<string, mixed> $version        The package version being left.
+	 * @param string               $term_ends_on   YYYY-MM-DD, the term's last day.
+	 * @return int
+	 */
+	private static function term_days( string $client_site_id, array $version, string $term_ends_on ): int {
+		$began = '';
 
-			if ( Entries::TOP_UP === (string) $entry['event_type'] && ( 0 === (int) $entry['expires_at'] || (int) $entry['expires_at'] > $at ) ) {
-				$top_ups += (float) $entry['hours'];
+		foreach ( Assignments::for_site( $client_site_id ) as $period ) {
+			if ( (string) $period['term_ends_on'] === $term_ends_on && ( '' === $began || (string) $period['starts_on'] < $began ) ) {
+				$began = (string) $period['starts_on'];
 			}
 		}
 
-		$top_ups_left = max( 0.0, $top_ups - max( 0.0, $added - $balance ) );
-
-		return max( 0.0, round( $balance - $top_ups_left, 2 ) );
+		return '' === $began ? 0 : ProRata::days( $began, ProRata::term_end( $began, max( 1, (int) $version['validity_months'] ) ) );
 	}
 
 	/**

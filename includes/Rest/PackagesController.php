@@ -260,6 +260,16 @@ final class PackagesController {
 			return Errors::rest( 'invalid_status', __( 'A package is on the shelf or retired; nothing else.', 'blueworx-forge' ), 400 );
 		}
 
+		// Back on the shelf with a mapping somebody else has taken since would
+		// let the order of the catalogue decide what clients are moved to.
+		if ( Terms::ACTIVE === $status && Terms::ACTIVE !== (string) $package['status'] ) {
+			$taken = self::conflict( $package_id, (string) $package['surecart_product_id'], (string) $package['surecart_price_id'] );
+
+			if ( null !== $taken ) {
+				return $taken;
+			}
+		}
+
 		$package = Packages::set_status( $package_id, $status );
 
 		if ( null === $package ) {
@@ -338,11 +348,27 @@ final class PackagesController {
 			return null;
 		}
 
-		$other = Packages::link_conflict(
+		// What it would be once saved: a field not sent keeps what it has, so
+		// clearing only the price still counts the product it is left with.
+		$saved = '' === $package_id ? null : Packages::get( $package_id );
+
+		return self::conflict(
 			$package_id,
-			sanitize_text_field( (string) ( $body['surecart_product_id'] ?? '' ) ),
-			sanitize_text_field( (string) ( $body['surecart_price_id'] ?? '' ) )
+			sanitize_text_field( (string) ( $body['surecart_product_id'] ?? ( $saved['surecart_product_id'] ?? '' ) ) ),
+			sanitize_text_field( (string) ( $body['surecart_price_id'] ?? ( $saved['surecart_price_id'] ?? '' ) ) )
 		);
+	}
+
+	/**
+	 * The refusal when another package on the shelf holds a mapping, or null.
+	 *
+	 * @param string $package_id The package being saved, or '' for a new one.
+	 * @param string $product_id SureCart's product id.
+	 * @param string $price_id   SureCart's price id.
+	 * @return \WP_Error|null
+	 */
+	private static function conflict( string $package_id, string $product_id, string $price_id ): ?\WP_Error {
+		$other = Packages::link_conflict( $package_id, $product_id, $price_id );
 
 		return '' === $other ? null : Errors::rest(
 			'surecart_mapping_taken',

@@ -224,10 +224,27 @@ final class Assignments {
 			return '';
 		}
 
-		$periods = self::for_site( (string) $latest['client_site_id'] );
-		$last    = end( $periods );
+		return self::link_of( self::for_site( (string) $latest['client_site_id'] ) ) === $ref ? (string) $latest['client_site_id'] : '';
+	}
 
-		return false !== $last && (string) $last['surecart_ref'] === $ref ? (string) $latest['client_site_id'] : '';
+	/**
+	 * The SureCart subscription a site is paid for by now: the link on the
+	 * period running today or, with none running, on its last one. A package
+	 * scheduled for later does not hide it.
+	 *
+	 * @param array<int, array<string, mixed>> $periods The site's periods, oldest first.
+	 * @return string '' when it is not linked.
+	 */
+	public static function link_of( array $periods ): string {
+		$running = Support::period_on( $periods, gmdate( 'Y-m-d', bwx_forge_now() ) );
+
+		if ( array() !== $running ) {
+			return (string) $running['surecart_ref'];
+		}
+
+		$last = end( $periods );
+
+		return false === $last ? '' : (string) $last['surecart_ref'];
 	}
 
 	/**

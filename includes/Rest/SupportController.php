@@ -829,10 +829,7 @@ final class SupportController {
 	 * @return string '' when it is not linked.
 	 */
 	public static function linked_ref( string $site_id ): string {
-		$periods = Assignments::for_site( $site_id );
-		$current = Assignments::current( $site_id ) ?? ( array() === $periods ? null : end( $periods ) );
-
-		return null === $current ? '' : (string) $current['surecart_ref'];
+		return Assignments::link_of( Assignments::for_site( $site_id ) );
 	}
 
 	/**

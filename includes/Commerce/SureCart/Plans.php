@@ -60,9 +60,10 @@ final class Plans {
 			return '';
 		}
 
-		// What is on the shelf: a retired package is not sold or moved to, though
-		// clients already on it carry on.
-		$packages = Packages::all( Terms::ACTIVE );
+		// Every package, retired ones too: a subscriber's exact price must match
+		// the package it was sold as even after that is off the shelf. Whether
+		// one may be sold or moved to is decided where it is used.
+		$packages = Packages::all();
 		$mapped   = array_filter(
 			$packages,
 			static fn( array $one ): bool => '' !== (string) $one['surecart_price_id'] || '' !== (string) $one['surecart_product_id']
@@ -115,6 +116,12 @@ final class Plans {
 		$active = 'active' === (string) $row['status'];
 		$sold   = self::package_for( $packages, (string) $row['price_id'], (string) $row['product_id'] );
 
+		// A retired package is not sold or moved to; clients already on it
+		// carry on, and a price that is theirs does not fall to another package.
+		if ( null !== $sold && Terms::ACTIVE !== (string) $sold['status'] ) {
+			$sold = null;
+		}
+
 		if ( null === $latest ) {
 			if ( $active && null !== $sold ) {
 				self::start( $row, $sold, $ref, $actor );
@@ -127,8 +134,9 @@ final class Plans {
 		$last    = end( $periods );
 
 		// A subscription the site has since been moved off — linked to another,
-		// or unlinked — no longer speaks for it.
-		if ( false === $last || (string) $last['surecart_ref'] !== $ref ) {
+		// or unlinked — no longer speaks for it. The site's link is the running
+		// period's, so a package scheduled for later does not hide it.
+		if ( false === $last || Assignments::link_of( $periods ) !== $ref ) {
 			return;
 		}
 
@@ -205,7 +213,11 @@ final class Plans {
 			return;
 		}
 
-		for ( $i = 0; $i < PlanMoves::MOST_RENEWALS && PlanMoves::cover_ends( $latest ) < $today; $i++ ) {
+		$tries = 0;
+
+		while ( $tries < PlanMoves::MOST_RENEWALS && PlanMoves::cover_ends( $latest ) < $today ) {
+			++$tries;
+
 			$from = gmdate( 'Y-m-d', (int) strtotime( PlanMoves::cover_ends( $latest ) . ' 00:00:00 UTC' ) + DAY_IN_SECONDS );
 
 			// SureCart has not billed into this term yet.
@@ -287,7 +299,10 @@ final class Plans {
 				return $package;
 			}
 
-			if ( null === $by_product && '' === (string) $package['surecart_price_id'] && '' !== $product_id && (string) $package['surecart_product_id'] === $product_id ) {
+			// By product only where the package names no price; one on the shelf
+			// before one that is retired.
+			if ( '' === (string) $package['surecart_price_id'] && '' !== $product_id && (string) $package['surecart_product_id'] === $product_id
+				&& ( null === $by_product || ( Terms::ACTIVE !== (string) $by_product['status'] && Terms::ACTIVE === (string) $package['status'] ) ) ) {
 				$by_product = $package;
 			}
 		}

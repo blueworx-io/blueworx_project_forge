@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 
 use Blueworx\Forge\Commerce\PlanChange;
+use Blueworx\Forge\Commerce\ProRata;
 use PHPUnit\Framework\TestCase;
 
 final class PlanChangeTest extends TestCase {
@@ -81,12 +82,81 @@ final class PlanChangeTest extends TestCase {
 	}
 
 	public function test_pro_rata_support_is_worked_out_by_the_day_not_the_month(): void {
-		// One day left of a pro-rata grant of 0.5 hours: a thirtieth of a month, not a month.
-		$change = PlanChange::recalculate( 0.5, $this->growth(), $this->launch(), '2026-12-04', '2026-12-04', true );
+		// One day left of a pro-rata grant of 0.5 hours: the same grant on the new plan, 0 hours, not a month's worth.
+		$change = PlanChange::recalculate( 0.5, $this->growth(), $this->launch(), '2026-12-04', '2026-12-04', 365 );
 
-		self::assertEqualsWithDelta( 0.0329, $change['months_left'], 0.0001 );
-		self::assertSame( -0.25, $change['adjustment'] );
-		self::assertSame( 0.25, $change['year_after'] );
+		self::assertSame( -0.5, $change['adjustment'] );
+		self::assertSame( 0.0, $change['year_after'] );
+	}
+
+	public function test_a_rounded_pro_rata_grant_never_leaves_an_unused_client_owing(): void {
+		// 30 days of Growth: 140 x 30/365 = 11.5 hours, rounded to the half hour.
+		$granted = ProRata::hours( 140.0, 30 / 365 );
+		$change  = PlanChange::recalculate( $granted, $this->growth(), $this->launch(), '2026-12-01', '2026-12-30', 365 );
+		$landing = PlanChange::land( $change['adjustment'], $granted );
+
+		self::assertSame( 11.5, $granted );
+		self::assertGreaterThanOrEqual( 0.0, $granted + $change['adjustment'] );
+		self::assertSame( 0.0, $landing['settle_hours'] );
+	}
+
+	/**
+	 * A ledger entry for the rollover tests.
+	 *
+	 * @param string $type    Event type.
+	 * @param float  $hours   Signed hours.
+	 * @param int    $at      When it counts from.
+	 * @param int    $expires Expiry, for a top-up.
+	 * @return array<string, mixed>
+	 */
+	private function entry( string $type, float $hours, int $at, int $expires = 0 ): array {
+		return array(
+			'event_type'  => $type,
+			'hours'       => $hours,
+			'occurred_at' => $at,
+			'expires_at'  => $expires,
+		);
+	}
+
+	public function test_hours_used_before_a_top_up_was_bought_come_off_the_package(): void {
+		$entries = array(
+			$this->entry( 'allocation', 140.0, 100 ),
+			$this->entry( 'work-usage', -10.0, 200 ),
+			$this->entry( 'top-up', 40.0, 300, 900000 ),
+		);
+
+		// 130 of the package left; the whole 40 is the top-up's, and is kept.
+		self::assertSame( 130.0, PlanChange::unused_package_hours( $entries, 500 ) );
+	}
+
+	public function test_hours_used_after_a_top_up_come_off_the_top_up_first(): void {
+		$entries = array(
+			$this->entry( 'allocation', 140.0, 100 ),
+			$this->entry( 'top-up', 40.0, 200, 900000 ),
+			$this->entry( 'work-usage', -50.0, 300 ),
+		);
+
+		// The top-up expires, so it goes first: 40, then 10 of the package.
+		self::assertSame( 130.0, PlanChange::unused_package_hours( $entries, 500 ) );
+	}
+
+	public function test_a_renewal_is_worked_out_as_of_its_own_day(): void {
+		$entries = array(
+			$this->entry( 'allocation', 140.0, 100 ),
+			$this->entry( 'top-up', 40.0, 600, 900000 ),
+		);
+
+		// The top-up came after the renewal day, so it is not looked at at all.
+		self::assertSame( 140.0, PlanChange::unused_package_hours( $entries, 500 ) );
+	}
+
+	public function test_a_closed_term_leaves_nothing_to_close_twice(): void {
+		$entries = array(
+			$this->entry( 'allocation', 140.0, 100 ),
+			$this->entry( 'expiry', -140.0, 200 ),
+		);
+
+		self::assertSame( 0.0, PlanChange::unused_package_hours( $entries, 500 ) );
 	}
 
 	public function test_the_reason_says_what_happened_in_plain_english(): void {

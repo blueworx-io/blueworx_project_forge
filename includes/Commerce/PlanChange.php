@@ -82,32 +82,33 @@ final class PlanChange {
 	}
 
 	/**
-	 * The months left, to a fraction, for a period sold pro-rata: its hours were
-	 * worked out by the day, so what is left is too — a single day left is a
-	 * thirtieth of a month, not a month.
-	 *
-	 * @param string $effective YYYY-MM-DD the change applies.
-	 * @param string $ends_on   YYYY-MM-DD, the last day of the cover.
-	 * @return float
-	 */
-	public static function months_left_by_days( string $effective, string $ends_on ): float {
-		return round( ProRata::days( $effective, $ends_on ) / 30.4375, 4 );
-	}
-
-	/**
 	 * The year after a change of package.
+	 *
+	 * Whole months for a full-term period. For one sold pro-rata the hours were
+	 * worked out by the day and rounded to the half hour, so the change is too:
+	 * what is still to come is the share of the term left, at the new plan's
+	 * hours instead of the old, and the whole is rounded to the half hour the
+	 * same way — so a client who has used nothing is never left owing, whatever
+	 * the rounding of their grant was.
 	 *
 	 * @param float                $granted      Hours the term has been given so far, adjustments included.
 	 * @param array<string, mixed> $from         The package version being left.
 	 * @param array<string, mixed> $to           The package version being moved to.
 	 * @param string               $effective    YYYY-MM-DD the change applies.
 	 * @param string               $term_ends_on YYYY-MM-DD, the last day of the cover.
-	 * @param bool                 $prorated     Whether the hours were sold pro-rata, so the months left are counted by the day.
+	 * @param int                  $term_days    For a pro-rata period, the days in a full term measured the way its grant was; 0 otherwise.
 	 * @return array{months_left: int|float, adjustment: float, year_before: float, year_after: float}
 	 */
-	public static function recalculate( float $granted, array $from, array $to, string $effective, string $term_ends_on, bool $prorated = false ): array {
-		$left       = $prorated ? self::months_left_by_days( $effective, $term_ends_on ) : self::months_left( $effective, $term_ends_on );
-		$adjustment = round( $left * ( self::monthly_hours( $to ) - self::monthly_hours( $from ) ), 2 );
+	public static function recalculate( float $granted, array $from, array $to, string $effective, string $term_ends_on, int $term_days = 0 ): array {
+		if ( $term_days > 0 ) {
+			$share      = ProRata::ratio( $effective, $term_ends_on, $term_days );
+			$after      = round( ( $granted + ( Terms::total_hours( $to ) - Terms::total_hours( $from ) ) * $share ) * 2 ) / 2;
+			$adjustment = round( max( 0.0, $after ) - $granted, 2 );
+			$left       = round( $share * max( 1, (int) ( $from['validity_months'] ?? 12 ) ), 4 );
+		} else {
+			$left       = self::months_left( $effective, $term_ends_on );
+			$adjustment = round( $left * ( self::monthly_hours( $to ) - self::monthly_hours( $from ) ), 2 );
+		}
 
 		return array(
 			'months_left' => $left,
@@ -115,6 +116,162 @@ final class PlanChange {
 			'year_before' => round( $granted, 2 ),
 			'year_after'  => round( $granted + $adjustment, 2 ),
 		);
+	}
+
+	/**
+	 * The package hours a client still has unspent at a moment, which a renewal
+	 * closes (COMM-4). Walks the ledger in order, taking each use from what could
+	 * have been used at that time — top-ups that expire first, then the package,
+	 * then top-ups that never do — so hours spent before a top-up was bought
+	 * come off the package, not off the top-up.
+	 *
+	 * @param array<int, array<string, mixed>> $entries Ledger entries, oldest first.
+	 * @param int                              $at      Unix time; entries from then on are left out.
+	 * @return float
+	 */
+	public static function unused_package_hours( array $entries, int $at ): float {
+		$pools   = array(
+			'package' => 0.0,
+			'drawn'   => 0.0,
+			'topups'  => array(),
+		);
+		$balance = 0.0;
+
+		foreach ( $entries as $entry ) {
+			if ( (int) $entry['occurred_at'] >= $at ) {
+				continue;
+			}
+
+			$type     = (string) $entry['event_type'];
+			$hours    = (float) $entry['hours'];
+			$balance += $hours;
+
+			if ( Entries::ALLOCATION === $type || Entries::ROLLOVER === $type ) {
+				$pools['package'] += $hours;
+			} elseif ( Entries::TOP_UP === $type ) {
+				$pools['topups'][] = array(
+					'left'    => $hours,
+					'cap'     => $hours,
+					'expires' => (int) $entry['expires_at'],
+				);
+			} elseif ( $hours < 0 ) {
+				self::draw( $pools, -$hours, Entries::EXPIRY === $type, (int) $entry['occurred_at'] );
+			} else {
+				self::restore( $pools, $hours );
+			}
+		}
+
+		return max( 0.0, round( min( $pools['package'], $balance ), 2 ) );
+	}
+
+	/**
+	 * Takes hours out of the pools in the order they are used.
+	 *
+	 * @param array<string, mixed> $pools        The pools, changed in place.
+	 * @param float                $size         Hours to take.
+	 * @param bool                 $package_only Whether only the package may be used, as when it is closed.
+	 * @param int                  $when         Unix time of the use.
+	 */
+	private static function draw( array &$pools, float $size, bool $package_only, int $when ): void {
+		$order = array_keys( $pools['topups'] );
+
+		usort(
+			$order,
+			static function ( int $a, int $b ) use ( $pools ): int {
+				$x = 0 === $pools['topups'][ $a ]['expires'] ? PHP_INT_MAX : $pools['topups'][ $a ]['expires'];
+				$y = 0 === $pools['topups'][ $b ]['expires'] ? PHP_INT_MAX : $pools['topups'][ $b ]['expires'];
+
+				return $x <=> $y;
+			}
+		);
+
+		$live = array();
+
+		foreach ( $order as $i ) {
+			$expires = $pools['topups'][ $i ]['expires'];
+
+			if ( ! $package_only && ( 0 === $expires || $expires > $when ) ) {
+				$live[] = $i;
+			}
+		}
+
+		foreach ( $live as $i ) {
+			if ( 0 !== $pools['topups'][ $i ]['expires'] ) {
+				$size -= self::take( $pools['topups'][ $i ]['left'], $size );
+			}
+		}
+
+		$took              = $package_only ? $size : min( $size, max( 0.0, $pools['package'] ) );
+		$pools['package'] -= $took;
+		$pools['drawn']   += $took;
+		$size             -= $took;
+
+		foreach ( $live as $i ) {
+			if ( 0 === $pools['topups'][ $i ]['expires'] ) {
+				$size -= self::take( $pools['topups'][ $i ]['left'], $size );
+			}
+		}
+
+		// What is left over is owed, and shows as the package going short.
+		$pools['package'] -= $size;
+	}
+
+	/**
+	 * Takes up to a size out of one pool.
+	 *
+	 * @param float $left The pool, changed in place.
+	 * @param float $size What is wanted.
+	 * @return float What was taken.
+	 */
+	private static function take( float &$left, float $size ): float {
+		$took  = min( $size, max( 0.0, $left ) );
+		$left -= $took;
+
+		return $took;
+	}
+
+	/**
+	 * Puts hours back (a release, a credit) in the reverse of the order they
+	 * were taken: top-ups that never expire, then the package as far as it was
+	 * drawn on, then top-ups that do expire.
+	 *
+	 * @param array<string, mixed> $pools The pools, changed in place.
+	 * @param float                $size  Hours to put back.
+	 */
+	private static function restore( array &$pools, float $size ): void {
+		foreach ( array_keys( $pools['topups'] ) as $i ) {
+			if ( 0 === $pools['topups'][ $i ]['expires'] ) {
+				$size -= self::give( $pools['topups'][ $i ], $size );
+			}
+		}
+
+		$back              = min( $size, $pools['drawn'] );
+		$pools['package'] += $back;
+		$pools['drawn']   -= $back;
+		$size             -= $back;
+
+		foreach ( array_keys( $pools['topups'] ) as $i ) {
+			if ( 0 !== $pools['topups'][ $i ]['expires'] ) {
+				$size -= self::give( $pools['topups'][ $i ], $size );
+			}
+		}
+
+		// A credit beyond anything that was drawn on is simply more package.
+		$pools['package'] += $size;
+	}
+
+	/**
+	 * Puts up to a size back into one top-up, no further than it was bought for.
+	 *
+	 * @param array<string, mixed> $pool The top-up, changed in place.
+	 * @param float                $size What is to go back.
+	 * @return float What went back.
+	 */
+	private static function give( array &$pool, float $size ): float {
+		$back          = min( $size, max( 0.0, $pool['cap'] - $pool['left'] ) );
+		$pool['left'] += $back;
+
+		return $back;
 	}
 
 	/**

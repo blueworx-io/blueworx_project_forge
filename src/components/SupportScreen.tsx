@@ -392,7 +392,8 @@ function SureCartLink( { siteId, current, covered, disabled, onSaved }: { siteId
     };
   }, [] );
 
-  if ( ! covered ) {
+  // Shown for lapsed support too when a link is still saved, so it can be cleared.
+  if ( ! covered && ! current ) {
     return null;
   }
 

@@ -537,3 +537,86 @@ test('a date that is not a date cannot get past the minimum term', async () => {
   expect((await refused.json()).code).toBe('bwx_forge_invalid_date');
   expect((await support(where.site)).position.state).toBe('active');
 });
+
+test('a late refresh closes what was unused on the renewal day, and leaves later hours alone', async () => {
+  const site = await siteOn('Used first', growth, monthsAgo(13), 'sub_usedfirst');
+
+  const used = await admin.api.post(`/client-sites/${site.id}/support/adjust`, { hours: -10, reason: 'Used before the top-up' });
+  expect(used.status(), await used.text()).toBe(200);
+  const bought = await admin.api.post(`/client-sites/${site.id}/support/top-up`, { hours: 40, reason: 'Extra' });
+  expect(bought.status(), await bought.text()).toBe(200);
+
+  setSureCartSubscriptions([subscription('sub_usedfirst', `pri_growth_${RUN_ID}`)]);
+  await refresh();
+
+  const after = await support(site);
+
+  // The renewal day was a month ago, when all 140 were unused: those close.
+  // The 10 used and the 40 bought since are after that day and are not touched.
+  expect(after.ledger.find((entry) => 'expiry' === entry.event_type).hours).toBe(-140);
+  expect(after.position.balance).toBe(170);
+});
+
+test('the link a site is paid for by is the running one, even with a package scheduled behind it', async () => {
+  const first = await siteOn('Linked running', growth, monthsAgo(1), 'sub_running');
+  const later = await admin.api.post(`/client-sites/${first.id}/support`, { package_version: launch.current.id, starts_on: daysOn(30) });
+  expect(later.status(), await later.text()).toBe(200);
+
+  const other = await makeSite(admin.api, 'Claimer', RUN_ID);
+  await admin.api.post(`/client-sites/${other.site.id}/support`, { package_version: growth.current.id, starts_on: TODAY });
+
+  const taken = await admin.api.post(`/client-sites/${other.site.id}/support/surecart`, { subscription: `${connection.id}:sub_running` });
+  expect(taken.status()).toBe(409);
+});
+
+async function newMapped(name, productId, priceId) {
+  return admin.api.post('/packages', {
+    name, hours: 10, hours_per: 'year', price: 100, price_per: 'month', currency: 'GBP', validity_months: 12, terms: '',
+    surecart_product_id: productId, surecart_price_id: priceId,
+  });
+}
+
+test('a mapping cannot be made to clash by clearing one half of it, or by putting a package back', async () => {
+  const a = await (await newMapped(`Map A ${RUN_ID}`, `prod_shared_${RUN_ID}`, `pri_a_${RUN_ID}`)).json();
+  const b = await (await newMapped(`Map B ${RUN_ID}`, `prod_shared_${RUN_ID}`, `pri_b_${RUN_ID}`)).json();
+  expect(a.package.surecart_price_id).toBe(`pri_a_${RUN_ID}`);
+  expect(b.package.surecart_price_id).toBe(`pri_b_${RUN_ID}`);
+
+  // Clearing only B's price leaves it on the product A already holds a price of.
+  const cleared = await admin.api.post(`/packages/${b.package.id}/versions`, {
+    name: b.package.current.name, hours: 10, hours_per: 'year', price: 100, price_per: 'month', currency: 'GBP', validity_months: 12, terms: '',
+    surecart_price_id: '', record_version: b.package.record_version,
+  });
+  expect(cleared.status()).toBe(409);
+
+  // A retired package's mapping can be taken, but not then reclaimed by putting it back.
+  const retired = await admin.api.patch(`/packages/${a.package.id}`, { status: 'retired', record_version: a.package.record_version });
+  expect(retired.status(), await retired.text()).toBe(200);
+  const reuse = await newMapped(`Map C ${RUN_ID}`, `prod_c_${RUN_ID}`, `pri_a_${RUN_ID}`);
+  expect(reuse.status(), await reuse.text()).toBe(200);
+  const fresh = (await retired.json()).package;
+  const back = await admin.api.patch(`/packages/${a.package.id}`, { status: 'active', record_version: fresh.record_version });
+  expect(back.status()).toBe(409);
+});
+
+test('a subscriber on a retired package stays on it when a product-only package would match', async () => {
+  const old = await (await newMapped(`Old plan ${RUN_ID}`, `prod_old_${RUN_ID}`, `pri_old_${RUN_ID}`)).json();
+  const retired = await admin.api.patch(`/packages/${old.package.id}`, { status: 'retired', record_version: old.package.record_version });
+  expect(retired.status(), await retired.text()).toBe(200);
+  const catchAll = await newMapped(`Catch all ${RUN_ID}`, `prod_old_${RUN_ID}`, '');
+  expect(catchAll.status(), await catchAll.text()).toBe(200);
+
+  const where = await makeSite(admin.api, 'Stays put', RUN_ID);
+  const oldVersion = old.package.current.id;
+  const put = await admin.api.post(`/client-sites/${where.site.id}/support`, { package_version: oldVersion, starts_on: monthsAgo(2) });
+  expect(put.status(), await put.text()).toBe(200);
+  await admin.api.post(`/client-sites/${where.site.id}/support/surecart`, { subscription: `${connection.id}:sub_stays` });
+
+  setSureCartSubscriptions([{ ...subscription('sub_stays', `pri_old_${RUN_ID}`), price: { ...subscription('x', 'y').price, id: `pri_old_${RUN_ID}`, product: { id: `prod_old_${RUN_ID}`, name: 'Old' } } }]);
+  await refresh();
+
+  const after = await support(where.site);
+
+  expect(after.plan_changes).toEqual([]);
+  expect(after.periods).toHaveLength(1);
+});
