@@ -1,6 +1,7 @@
 import { test, expect as baseExpect } from '@playwright/test';
 import { signIn } from '../helpers/sign-in.js';
 import { signedIn, makeSite, makePerson } from './helpers/forge.js';
+import { openApp } from './helpers/open-app.js';
 
 // The availability screen in the app: pick a person, see their week, set
 // their hours, record time off. Names carry a run id because the instance is
@@ -37,9 +38,9 @@ test.afterAll(async () => {
 
 test.beforeEach(async ({ page }) => {
   await signIn(page, ADMIN_USER, ADMIN_PASS);
-  await page.goto('/blueworx-forge/');
   // The rail is drawn by the app, so it is there only once the app has loaded.
-  await expect(page.getByTestId('bwx-forge-ready')).toBeVisible();
+  // Asked for again once if it does not come, with what the page did written down.
+  await openApp(page);
 });
 
 // Opens the screen from the rail and waits for it, and for the chosen person's

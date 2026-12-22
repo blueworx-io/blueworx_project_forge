@@ -8,9 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Releases before 1.37.0 predate this file; their history is in the repository's
 commits and pull requests.
 
+## [2.241.3] - 2026-12-22
+
+### Changed
+
+- The automatic checks on a pull request split the tests across the six runners by how long each test file takes, not by how many tests it holds. Before, the runners finished 6 to 10 minutes apart (9.0, 6.2, 7.1, 8.1, 10.6 and 7.0), and the pull request waited for the slowest. `bin/shard-plan.mjs` now works out where each runner's share ends, so they should finish within about a minute of each other. Until real times are recorded in `tests/shard-timings.json` (`node bin/shard-plan.mjs update <report>`), it estimates a file's time from how many tests, sign-ins and calls to the server it makes, an estimate fitted to the six runners' real times. Every test still runs exactly once. Nothing in the product changes (#749).
+
+### Fixed
+
+- The Availability screen tests no longer wait a full minute for the app and then run the whole file again when the page is slow to come. They wait 30 seconds, ask for the page once more, and write down what the page showed and which requests failed, so a page that really cannot load still fails, and says why. The cause of the page not loading could not be reproduced here (the local test site answers one request at a time, where CI's answers four), so what the tests record on the next occurrence is what will find it (#749).
+
 ## [2.241.2] - 2026-12-22
 
 ### Changed
+
 - The two-site test run no longer waits out the client site's one-minute limits. The client plugin now reads how old a saved copy may get, and how long to leave between page-load checks for email, through two filters that default to the same sixty seconds, so a live client site behaves exactly as before. The test client site sets both to two seconds from a file the test setup writes into that site only, and the tests that waited a minute for them (an onboarding step sent back, a checklist step sent back, the client email, told once) now check every second instead of every five to thirty. Those tests no longer assume the first email attempt has not happened yet, because on the test site the page that sends a request can already start it.
 
 ## [2.241.1] - 2026-12-22
