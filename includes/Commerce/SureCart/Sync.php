@@ -271,6 +271,15 @@ final class Sync {
 
 		$plain = sprintf( 'Subscription Renewal: %s - (%s)', $who, $money );
 
+		// A very long customer name must not push the title over the column
+		// either: the customer name gives way, and the amount stays.
+		$over = mb_strlen( $plain ) - self::TITLE_LIMIT;
+
+		if ( $over > 0 ) {
+			$who   = rtrim( mb_substr( $who, 0, max( 1, mb_strlen( $who ) - $over - 1 ) ) ) . '…';
+			$plain = sprintf( 'Subscription Renewal: %s - (%s)', $who, $money );
+		}
+
 		if ( '' === $name ) {
 			return $plain;
 		}

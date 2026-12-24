@@ -80,6 +80,14 @@ final class SureCartSyncTest extends TestCase {
 		self::assertSame( Sync::title( $customer, 12000, 'GBP' ), Sync::title( $customer, 12000, 'GBP', 'comsquash.club' ) );
 	}
 
+	public function test_a_very_long_customer_name_gives_way_so_the_reminder_is_still_made(): void {
+		$title = Sync::title( str_repeat( 'é', 400 ), 12000, 'GBP', 'comsquash.club' );
+
+		self::assertSame( 191, mb_strlen( $title ) );
+		self::assertStringStartsWith( 'Subscription Renewal: é', $title );
+		self::assertStringEndsWith( '… - (£120.00)', $title );
+	}
+
 	public function test_a_subscription_is_named_by_whoever_answers_the_filter(): void {
 		$GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] = static fn ( string $name, string $id ): string => 'sub_01' === $id ? ' comsquash.club ' : $name;
 
