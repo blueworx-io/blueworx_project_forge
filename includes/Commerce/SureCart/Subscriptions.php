@@ -112,6 +112,7 @@ final class Subscriptions {
 		 * @param string $name        Empty unless something answers.
 		 * @param string $external_id SureCart's subscription id.
 		 */
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The name is fixed by the BlueWorx site plugin on blueworx.io, which answers it.
 		$name = apply_filters( 'blueworx_subscription_name', '', $external_id );
 
 		return is_string( $name ) ? trim( wp_strip_all_tags( $name ) ) : '';
