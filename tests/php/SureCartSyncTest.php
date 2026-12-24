@@ -68,6 +68,18 @@ final class SureCartSyncTest extends TestCase {
 		self::assertSame( 'Subscription Renewal: Acme Ltd - (£120.00)', Sync::title( 'Acme Ltd', 12000, 'GBP', '  ' ) );
 	}
 
+	public function test_a_long_name_gives_way_so_the_title_still_fits_and_keeps_the_amount(): void {
+		$title = Sync::title( 'Acme Ltd', 12000, 'GBP', str_repeat( 'é', 400 ) . '.example.com' );
+
+		self::assertSame( 191, mb_strlen( $title ) );
+		self::assertStringStartsWith( 'Subscription Renewal: Acme Ltd - éé', $title );
+		self::assertStringEndsWith( '… - (£120.00)', $title );
+
+		// A customer so long there is no room for any name keeps the plain title.
+		$customer = str_repeat( 'a', 180 );
+		self::assertSame( Sync::title( $customer, 12000, 'GBP' ), Sync::title( $customer, 12000, 'GBP', 'comsquash.club' ) );
+	}
+
 	public function test_a_subscription_is_named_by_whoever_answers_the_filter(): void {
 		$GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] = static fn ( string $name, string $id ): string => 'sub_01' === $id ? ' comsquash.club ' : $name;
 

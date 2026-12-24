@@ -28,6 +28,11 @@ use DateTimeImmutable;
 final class Sync {
 
 	/**
+	 * The most characters a reminder's title may have: the column Forge keeps it in.
+	 */
+	private const TITLE_LIMIT = 191;
+
+	/**
 	 * How long a refresh holds before the next one may run on its own.
 	 */
 	private const EVERY = HOUR_IN_SECONDS;
@@ -264,9 +269,26 @@ final class Sync {
 		$who  = '' === trim( $customer ) ? 'Nobody' : trim( $customer );
 		$name = trim( $name );
 
-		return '' === $name
-			? sprintf( 'Subscription Renewal: %s - (%s)', $who, $money )
-			: sprintf( 'Subscription Renewal: %s - %s - (%s)', $who, $name, $money );
+		$plain = sprintf( 'Subscription Renewal: %s - (%s)', $who, $money );
+
+		if ( '' === $name ) {
+			return $plain;
+		}
+
+		// A title is stored in a 191-character column, and a long domain or
+		// email must not push it over, which would leave the subscription with
+		// no reminder at all. The name gives way, and the amount stays.
+		$room = self::TITLE_LIMIT - mb_strlen( $plain ) - mb_strlen( ' - ' );
+
+		if ( $room < 1 ) {
+			return $plain;
+		}
+
+		if ( mb_strlen( $name ) > $room ) {
+			$name = 1 === $room ? '…' : rtrim( mb_substr( $name, 0, $room - 1 ) ) . '…';
+		}
+
+		return sprintf( 'Subscription Renewal: %s - %s - (%s)', $who, $name, $money );
 	}
 
 	/**
