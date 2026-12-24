@@ -161,7 +161,7 @@ final class Sync {
 			$seen[ $ref ] = true;
 			$source       = Sources::by_source_ref( $ref );
 			$values       = array(
-				'title'           => self::title( (string) $row['customer_name'], (int) $row['amount'], (string) $row['currency'] ),
+				'title'           => self::title( (string) $row['customer_name'], (int) $row['amount'], (string) $row['currency'], Subscriptions::name_for( (string) $row['id'] ) ),
 				'description'     => sprintf(
 					/* translators: 1: product name, 2: billing interval, 3: store name, 4: customer email */
 					__( '%1$s, %2$s, from %3$s. Check that the payment went through. %4$s', 'blueworx-forge' ),
@@ -241,14 +241,16 @@ final class Sync {
 	}
 
 	/**
-	 * "Subscription Renewal: Acme Ltd - (£120.00)".
+	 * "Subscription Renewal: Acme Ltd - (£120.00)", or with the subscription's
+	 * own name when it has one: "Subscription Renewal: Acme Ltd - comsquash.club - (£120.00)".
 	 *
 	 * @param string $customer Customer name.
 	 * @param int    $amount   Minor units.
 	 * @param string $currency ISO code.
+	 * @param string $name     What the subscription is called, if anything says.
 	 * @return string
 	 */
-	public static function title( string $customer, int $amount, string $currency ): string {
+	public static function title( string $customer, int $amount, string $currency, string $name = '' ): string {
 		$symbols = array(
 			'GBP' => '£',
 			'USD' => '$',
@@ -259,7 +261,12 @@ final class Sync {
 		$figure   = number_format( $amount / 100, 2, '.', ',' );
 		$money    = isset( $symbols[ $currency ] ) ? $symbols[ $currency ] . $figure : trim( $currency . ' ' . $figure );
 
-		return sprintf( 'Subscription Renewal: %s - (%s)', '' === trim( $customer ) ? 'Nobody' : trim( $customer ), $money );
+		$who  = '' === trim( $customer ) ? 'Nobody' : trim( $customer );
+		$name = trim( $name );
+
+		return '' === $name
+			? sprintf( 'Subscription Renewal: %s - (%s)', $who, $money )
+			: sprintf( 'Subscription Renewal: %s - %s - (%s)', $who, $name, $money );
 	}
 
 	/**

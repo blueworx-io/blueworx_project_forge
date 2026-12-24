@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +25,27 @@ export function installSureCartStub() {
   mkdirSync(MU, { recursive: true });
   copyFileSync(join(ROOT, 'tests', 'support', 'surecart-stub.php'), join(MU, 'bwx-forge-surecart-stub.php'));
   copyFileSync(join(ROOT, 'tests', 'php', 'fixtures', 'surecart-subscriptions.json'), join(MU, 'surecart-subscriptions.json'));
+}
+
+/**
+ * Makes the BlueWorx plugin's `blueworx_subscription_name` filter answer with
+ * these names, by SureCart subscription id. Pass nothing to take the names
+ * away again: with no names file, nothing answers, as on a site without it.
+ */
+export function setSubscriptionNames(names) {
+  mkdirSync(MU, { recursive: true });
+  copyFileSync(join(ROOT, 'tests', 'support', 'subscription-name-stub.php'), join(MU, 'bwx-forge-subscription-name-stub.php'));
+
+  if (names) {
+    writeFileSync(join(MU, 'subscription-names.json'), JSON.stringify(names));
+  } else {
+    rmSync(join(MU, 'subscription-names.json'), { force: true });
+  }
+}
+
+export function removeSubscriptionNames() {
+  rmSync(join(MU, 'bwx-forge-subscription-name-stub.php'), { force: true });
+  rmSync(join(MU, 'subscription-names.json'), { force: true });
 }
 
 export function removeSureCartStub() {

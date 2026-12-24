@@ -7,6 +7,7 @@
 
 declare( strict_types = 1 );
 
+use Blueworx\Forge\Commerce\SureCart\Subscriptions;
 use Blueworx\Forge\Commerce\SureCart\Sync;
 use PHPUnit\Framework\TestCase;
 
@@ -60,5 +61,34 @@ final class SureCartSyncTest extends TestCase {
 		self::assertSame( 'Subscription Renewal: Gone Co - (€10.00)', Sync::title( 'Gone Co', 1000, 'EUR' ) );
 		self::assertSame( 'Subscription Renewal: Someone - (CHF 5.50)', Sync::title( 'Someone', 550, 'CHF' ) );
 		self::assertSame( 'Subscription Renewal: Nobody - (£0.00)', Sync::title( '', 0, 'GBP' ) );
+	}
+
+	public function test_the_reminder_title_carries_the_subscriptions_name_when_it_has_one(): void {
+		self::assertSame( 'Subscription Renewal: Acme Ltd - comsquash.club - (£120.00)', Sync::title( 'Acme Ltd', 12000, 'GBP', 'comsquash.club' ) );
+		self::assertSame( 'Subscription Renewal: Acme Ltd - (£120.00)', Sync::title( 'Acme Ltd', 12000, 'GBP', '  ' ) );
+	}
+
+	public function test_a_subscription_is_named_by_whoever_answers_the_filter(): void {
+		$GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] = static fn ( string $name, string $id ): string => 'sub_01' === $id ? ' comsquash.club ' : $name;
+
+		try {
+			self::assertSame( 'comsquash.club', Subscriptions::name_for( 'sub_01' ) );
+			self::assertSame( '', Subscriptions::name_for( 'sub_02' ) );
+			self::assertSame( '', Subscriptions::name_for( '' ) );
+		} finally {
+			unset( $GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] );
+		}
+	}
+
+	public function test_with_nobody_answering_a_subscription_has_no_name(): void {
+		self::assertSame( '', Subscriptions::name_for( 'sub_01' ) );
+
+		$GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] = static fn (): array => array( 'not', 'a name' );
+
+		try {
+			self::assertSame( '', Subscriptions::name_for( 'sub_01' ) );
+		} finally {
+			unset( $GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] );
+		}
 	}
 }

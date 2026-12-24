@@ -90,6 +90,34 @@ final class Subscriptions {
 	}
 
 	/**
+	 * What a subscription is called on the site that sold it, such as the
+	 * website or the email it pays for ("comsquash.club").
+	 *
+	 * Asked of whoever answers `blueworx_subscription_name` (the BlueWorx site
+	 * plugin on blueworx.io) rather than stored: the name belongs to that
+	 * plugin and may change, and with nobody answering it is empty, so
+	 * everything reads as it did before.
+	 *
+	 * @param string $external_id SureCart's id for the subscription.
+	 * @return string
+	 */
+	public static function name_for( string $external_id ): string {
+		if ( '' === $external_id ) {
+			return '';
+		}
+
+		/**
+		 * The name of a SureCart subscription, or an empty string for none.
+		 *
+		 * @param string $name        Empty unless something answers.
+		 * @param string $external_id SureCart's subscription id.
+		 */
+		$name = apply_filters( 'blueworx_subscription_name', '', $external_id );
+
+		return is_string( $name ) ? trim( wp_strip_all_tags( $name ) ) : '';
+	}
+
+	/**
 	 * A row as the rest of the plugin reads it.
 	 *
 	 * @param array<string, mixed> $row Database row.
@@ -103,6 +131,7 @@ final class Subscriptions {
 			'customer_name'  => (string) $row['customer_name'],
 			'customer_email' => (string) $row['customer_email'],
 			'product_name'   => (string) $row['product_name'],
+			'name'           => self::name_for( (string) $row['external_id'] ),
 			'amount'         => (int) $row['amount'],
 			'currency'       => (string) $row['currency'],
 			'interval'       => (string) $row['billing'],
