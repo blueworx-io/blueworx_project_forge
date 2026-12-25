@@ -115,7 +115,15 @@ final class Subscriptions {
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The name is fixed by the BlueWorx site plugin on blueworx.io, which answers it.
 		$name = apply_filters( 'blueworx_subscription_name', '', $external_id );
 
-		return is_string( $name ) ? trim( wp_strip_all_tags( $name ) ) : '';
+		if ( ! is_string( $name ) ) {
+			return '';
+		}
+
+		// Read as plain words: "&amp;" shows as "&", and a line break, which
+		// a card title cannot hold, becomes a space.
+		$name = html_entity_decode( wp_strip_all_tags( $name ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+		return trim( (string) preg_replace( '/\s+/u', ' ', $name ) );
 	}
 
 	/**

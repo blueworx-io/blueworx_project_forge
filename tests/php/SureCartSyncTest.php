@@ -100,6 +100,16 @@ final class SureCartSyncTest extends TestCase {
 		}
 	}
 
+	public function test_a_name_reads_as_plain_words_on_one_line(): void {
+		$GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] = static fn (): string => "Smith &amp; Sons\r\nemail  account";
+
+		try {
+			self::assertSame( 'Smith & Sons email account', Subscriptions::name_for( 'sub_01' ) );
+		} finally {
+			unset( $GLOBALS['bwx_forge_test_filters']['blueworx_subscription_name'] );
+		}
+	}
+
 	public function test_with_nobody_answering_a_subscription_has_no_name(): void {
 		self::assertSame( '', Subscriptions::name_for( 'sub_01' ) );
 
