@@ -28,6 +28,11 @@ use DateTimeImmutable;
 final class Sync {
 
 	/**
+	 * The most characters a reminder's title may have: the column Forge keeps it in.
+	 */
+	private const TITLE_LIMIT = 191;
+
+	/**
 	 * How long a refresh holds before the next one may run on its own.
 	 */
 	private const EVERY = HOUR_IN_SECONDS;
@@ -161,7 +166,7 @@ final class Sync {
 			$seen[ $ref ] = true;
 			$source       = Sources::by_source_ref( $ref );
 			$values       = array(
-				'title'           => self::title( (string) $row['customer_name'], (int) $row['amount'], (string) $row['currency'] ),
+				'title'           => self::title( (string) $row['customer_name'], (int) $row['amount'], (string) $row['currency'], Subscriptions::name_for( (string) $row['id'] ) ),
 				'description'     => sprintf(
 					/* translators: 1: product name, 2: billing interval, 3: store name, 4: customer email */
 					__( '%1$s, %2$s, from %3$s. Check that the payment went through. %4$s', 'blueworx-forge' ),
@@ -241,14 +246,16 @@ final class Sync {
 	}
 
 	/**
-	 * "Subscription Renewal: Acme Ltd - (£120.00)".
+	 * "Subscription Renewal: Acme Ltd - (£120.00)", or with the subscription's
+	 * own name when it has one: "Subscription Renewal: Acme Ltd - comsquash.club - (£120.00)".
 	 *
 	 * @param string $customer Customer name.
 	 * @param int    $amount   Minor units.
 	 * @param string $currency ISO code.
+	 * @param string $name     What the subscription is called, if anything says.
 	 * @return string
 	 */
-	public static function title( string $customer, int $amount, string $currency ): string {
+	public static function title( string $customer, int $amount, string $currency, string $name = '' ): string {
 		$symbols = array(
 			'GBP' => '£',
 			'USD' => '$',
@@ -259,7 +266,38 @@ final class Sync {
 		$figure   = number_format( $amount / 100, 2, '.', ',' );
 		$money    = isset( $symbols[ $currency ] ) ? $symbols[ $currency ] . $figure : trim( $currency . ' ' . $figure );
 
-		return sprintf( 'Subscription Renewal: %s - (%s)', '' === trim( $customer ) ? 'Nobody' : trim( $customer ), $money );
+		$who  = '' === trim( $customer ) ? 'Nobody' : trim( $customer );
+		$name = trim( $name );
+
+		$plain = sprintf( 'Subscription Renewal: %s - (%s)', $who, $money );
+
+		// A very long customer name must not push the title over the column
+		// either: the customer name gives way, and the amount stays.
+		$over = mb_strlen( $plain ) - self::TITLE_LIMIT;
+
+		if ( $over > 0 ) {
+			$who   = rtrim( mb_substr( $who, 0, max( 1, mb_strlen( $who ) - $over - 1 ) ) ) . '…';
+			$plain = sprintf( 'Subscription Renewal: %s - (%s)', $who, $money );
+		}
+
+		if ( '' === $name ) {
+			return $plain;
+		}
+
+		// A title is stored in a 191-character column, and a long domain or
+		// email must not push it over, which would leave the subscription with
+		// no reminder at all. The name gives way, and the amount stays.
+		$room = self::TITLE_LIMIT - mb_strlen( $plain ) - mb_strlen( ' - ' );
+
+		if ( $room < 1 ) {
+			return $plain;
+		}
+
+		if ( mb_strlen( $name ) > $room ) {
+			$name = 1 === $room ? '…' : rtrim( mb_substr( $name, 0, $room - 1 ) ) . '…';
+		}
+
+		return sprintf( 'Subscription Renewal: %s - %s - (%s)', $who, $name, $money );
 	}
 
 	/**
