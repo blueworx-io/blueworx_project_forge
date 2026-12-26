@@ -583,6 +583,8 @@ export interface Subscription {
   customer_name: string;
   customer_email: string;
   product_name: string;
+  /** What the subscription is called on blueworx.io ("comsquash.club"); empty when nothing says. */
+  name: string;
   amount: number;
   currency: string;
   interval: string;

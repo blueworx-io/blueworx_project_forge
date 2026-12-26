@@ -92,7 +92,22 @@ export function SubscriptionsScreen() {
         </span>
       ),
     },
-    { key: 'product', label: 'Product', wrap: true, sortBy: ( r ) => r.product_name, render: ( r ) => r.product_name || '—' },
+    {
+      key: 'product',
+      label: 'Product',
+      wrap: true,
+      sortBy: ( r ) => r.product_name,
+      render: ( r ) => (
+        <span className="bwx-subs-customer">
+          <span>{ r.product_name || '—' }</span>
+          { r.name && (
+            <span className="bwx-mono bwx-subs-email" data-testid="bwx-subs-name">
+              { r.name }
+            </span>
+          ) }
+        </span>
+      ),
+    },
     {
       key: 'amount',
       label: 'Amount',
